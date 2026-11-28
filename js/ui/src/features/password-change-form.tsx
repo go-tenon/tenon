@@ -3,8 +3,9 @@
 import { Button, Group, PasswordInput, Stack } from "@mantine/core"
 import { useForm } from "@mantine/form"
 import { type ReactNode, useState } from "react"
-import { notifySuccess } from "../components/feedback"
+import { confirm, notifySuccess } from "../components/feedback"
 import { applyServerErrors, FormError } from "../components/form/form"
+import { useUnsavedChanges } from "../components/form/rules"
 import { useText } from "../i18n/i18n"
 
 /** PasswordChangeForm 的选项。 */
@@ -28,12 +29,23 @@ export function PasswordChangeForm({ submit, onSuccess, submitLabel }: PasswordC
   })
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<ReturnType<typeof applyServerErrors>>()
+  const unsaved = useUnsavedChanges(form.isDirty(), {
+    ignoreSearch: true,
+    confirm: () =>
+      confirm({
+        title: t("tenon.unsaved.discard_title"),
+        message: t("tenon.unsaved.discard"),
+        confirmLabel: t("tenon.unsaved.discard_confirm"),
+        danger: true,
+      }),
+  })
 
   const handleSubmit = form.onSubmit(async (values) => {
     setSaving(true)
     setError(undefined)
     try {
       await submit({ current_password: values.current_password, new_password: values.new_password })
+      unsaved.release()
       form.reset()
       notifySuccess(t("tenon.password.changed"))
       onSuccess?.()
@@ -68,7 +80,7 @@ export function PasswordChangeForm({ submit, onSuccess, submitLabel }: PasswordC
           {...form.getInputProps("confirm")}
         />
         <Group justify="flex-end">
-          <Button type="submit" loading={saving}>
+          <Button type="submit" disabled={!form.isDirty()} loading={saving}>
             {submitLabel ?? t("tenon.password.change")}
           </Button>
         </Group>

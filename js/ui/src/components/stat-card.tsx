@@ -29,7 +29,13 @@ export function StatDeltaBadge({ delta, size = "sm" }: StatDeltaBadgeProps): Rea
   const label = delta.label ?? (v > 0 ? `+${v}` : String(v))
   if (v === 0) {
     return (
-      <Badge size={size} variant="light" color="gray" leftSection={<IconMinus size={12} stroke={2} />}>
+      <Badge
+        size={size}
+        variant="light"
+        color="gray"
+        leftSection={<IconMinus size={12} stroke={2} />}
+        style={{ fontVariantNumeric: "tabular-nums" }}
+      >
         {label}
       </Badge>
     )
@@ -39,7 +45,7 @@ export function StatDeltaBadge({ delta, size = "sm" }: StatDeltaBadgeProps): Rea
   const color = good ? "green" : "deep-orange"
   const arrow = positive ? <IconArrowUpRight size={12} stroke={2} /> : <IconArrowDownRight size={12} stroke={2} />
   return (
-    <Badge size={size} variant="light" color={color} leftSection={arrow}>
+    <Badge size={size} variant="light" color={color} leftSection={arrow} style={{ fontVariantNumeric: "tabular-nums" }}>
       {label}
     </Badge>
   )
@@ -66,7 +72,7 @@ export interface StatCardProps {
 /** 指标卡片：用于展示单个关键统计指标及其环比趋势。 */
 export function StatCard({ label, description, value, secondary, delta, icon, loading }: StatCardProps): ReactNode {
   return (
-    <Paper withBorder radius="md" p="md" className="tn-stat-card">
+    <Paper withBorder p="md" className="tn-stat-card">
       <Stack gap={6}>
         <Group justify="space-between" align="center" gap="xs" wrap="nowrap">
           <Group gap={4} wrap="nowrap" style={{ minWidth: 0 }}>
@@ -74,8 +80,13 @@ export function StatCard({ label, description, value, secondary, delta, icon, lo
               {label}
             </Text>
             {description && (
-              <Tooltip label={description} multiline maw={260} withArrow>
-                <ActionIcon variant="transparent" color="gray" size="xs" aria-label={String(label)}>
+              <Tooltip label={description} multiline maw={260}>
+                <ActionIcon
+                  variant="transparent"
+                  color="gray"
+                  size="xs"
+                  aria-label={typeof label === "string" ? label : undefined}
+                >
                   <IconInfoCircle size={14} stroke={1.6} />
                 </ActionIcon>
               </Tooltip>
@@ -141,14 +152,18 @@ export function MetricStrip({ items, loading }: MetricStripProps): ReactNode {
                 {item.label}
               </Text>
               {item.description && (
-                <Tooltip label={item.description} multiline maw={260} withArrow>
+                <Tooltip label={item.description} multiline maw={260}>
                   <ActionIcon
                     component="span"
+                    tabIndex={0}
                     variant="transparent"
                     color="gray"
                     size="xs"
-                    aria-label={String(item.label)}
+                    aria-label={typeof item.label === "string" ? item.label : undefined}
                     onClick={(e) => e.stopPropagation()}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" || e.key === " ") e.stopPropagation()
+                    }}
                   >
                     <IconInfoCircle size={14} stroke={1.6} />
                   </ActionIcon>

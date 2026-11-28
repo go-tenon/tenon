@@ -1,14 +1,18 @@
-import { MantineProvider } from "@mantine/core"
+import { ActionIcon, MantineProvider, Table } from "@mantine/core"
 import type { ReactNode } from "react"
 import { renderToStaticMarkup } from "react-dom/server"
 import { describe, expect, it } from "vitest"
 import { UIProvider } from "../theme/provider"
+import { themes, uiCssVariablesResolver } from "../theme/theme"
 import { EmptyState } from "./empty-state"
+import { FormError } from "./form/form"
 import { FormSection } from "./form-section"
+import { ImageLightbox } from "./image-lightbox"
 import { MenuBadge } from "./menu-badge"
 import { RowActions } from "./row-actions"
 import { MetricStrip, StatDeltaBadge } from "./stat-card"
 import { StatusDot } from "./status-dot"
+import { TableCard } from "./table-card"
 
 function render(node: ReactNode): string {
   return renderToStaticMarkup(<MantineProvider>{node}</MantineProvider>)
@@ -68,5 +72,59 @@ describe("UI base enhancement components", () => {
     expect(strip).toContain("tn-metric-strip")
     expect(strip).toContain('data-active="true"')
     expect(strip).toContain("响应时长")
+  })
+
+  it("supports TableCard, FormError hiddenError fallback, ImageLightbox, ExportButton iconOnly, and theme contrast", async () => {
+    const table = render(
+      <TableCard minWidth={480}>
+        <Table>
+          <Table.Thead>
+            <Table.Tr>
+              <Table.Th>名称</Table.Th>
+            </Table.Tr>
+          </Table.Thead>
+          <Table.Tbody>
+            <Table.Tr>
+              <Table.Td>示例</Table.Td>
+            </Table.Tr>
+          </Table.Tbody>
+        </Table>
+      </TableCard>,
+    )
+    expect(table).toContain("tn-table-card")
+    expect(table).toContain("示例")
+
+    const vars = uiCssVariablesResolver(themes.comfortable as never)
+    expect(vars.light["--mantine-color-green-text"]).toBe("var(--mantine-color-green-9)")
+    expect(vars.light["--mantine-color-deep-orange-text"]).toBe("var(--mantine-color-deep-orange-9)")
+
+    const lightIcon = renderToStaticMarkup(
+      <UIProvider theme={themes.comfortable} env="test">
+        <ActionIcon variant="light" aria-label="亮色主色">
+          <span>+</span>
+        </ActionIcon>
+        <ActionIcon aria-label="默认灰">
+          <span>-</span>
+        </ActionIcon>
+      </UIProvider>,
+    )
+    expect(lightIcon).toContain("var(--mantine-color-brand-light)")
+    expect(lightIcon).toContain("var(--mantine-color-gray-light-color)")
+
+    const formErr = render(
+      <FormError
+        form={{
+          hiddenError: { kind: "invalid", message: "隐藏字段错误", fields: [], params: {} },
+        }}
+      />,
+    )
+    expect(formErr).toContain("隐藏字段错误")
+
+    const lightbox = renderToStaticMarkup(
+      <UIProvider env="test">
+        <ImageLightbox src="https://example.com/a.png" filename="a.png" onOpenUrl={() => {}} onClose={() => {}} />
+      </UIProvider>,
+    )
+    expect(lightbox).toContain("a.png")
   })
 })

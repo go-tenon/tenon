@@ -77,7 +77,10 @@ export function LoginForm({
           required
           autoFocus
           value={email}
-          onChange={(e) => setEmail(e.currentTarget.value)}
+          onChange={(e) => {
+            setEmail(e.currentTarget.value)
+            if (errors.fields.email) setErrors((prev) => ({ ...prev, fields: { ...prev.fields, email: "" } }))
+          }}
           error={errors.fields.email}
         />
         <PasswordInput
@@ -86,7 +89,10 @@ export function LoginForm({
           leftSection={leftIcons ? <IconLock size={16} stroke={1.6} /> : undefined}
           required
           value={password}
-          onChange={(e) => setPassword(e.currentTarget.value)}
+          onChange={(e) => {
+            setPassword(e.currentTarget.value)
+            if (errors.fields.password) setErrors((prev) => ({ ...prev, fields: { ...prev.fields, password: "" } }))
+          }}
           error={errors.fields.password}
         />
         {forgot && (
@@ -130,7 +136,7 @@ export function ForgotPasswordForm({
   onBack,
   initialEmail = "",
   emailPlaceholder,
-  submitSize = "md",
+  submitSize,
   leftIcons = true,
 }: ForgotPasswordFormProps): ReactNode {
   const t = useText()
@@ -194,6 +200,15 @@ export function ForgotPasswordForm({
     }
   }
 
+  const clearFieldError = (field: string) => {
+    setErrors((prev) => {
+      if (!prev.fields[field]) return prev
+      const next = { ...prev.fields }
+      delete next[field]
+      return { ...prev, fields: next }
+    })
+  }
+
   if (step === "email") {
     return (
       <form onSubmit={submitEmail} noValidate>
@@ -210,20 +225,26 @@ export function ForgotPasswordForm({
             label={t("tenon.forgot_password.email")}
             placeholder={emailPlaceholder}
             type="email"
+            autoComplete="email"
             leftSection={leftIcons ? <IconMail size={16} stroke={1.6} /> : undefined}
             required
             autoFocus
             value={email}
-            onChange={(e) => setEmail(e.currentTarget.value)}
+            onChange={(e) => {
+              setEmail(e.currentTarget.value)
+              clearFieldError("email")
+            }}
             error={errors.fields.email}
           />
           <Button type="submit" loading={pending} fullWidth size={submitSize}>
             {t("tenon.forgot_password.submit_email")}
           </Button>
           {onBack && (
-            <Anchor component="button" type="button" size="sm" c="dimmed" onClick={onBack}>
-              {t("tenon.forgot_password.back")}
-            </Anchor>
+            <Group justify="center">
+              <Anchor component="button" type="button" size="sm" c="dimmed" onClick={onBack}>
+                {t("tenon.forgot_password.back")}
+              </Anchor>
+            </Group>
           )}
         </Stack>
       </form>
@@ -243,33 +264,55 @@ export function ForgotPasswordForm({
         )}
         <TextInput
           label={t("tenon.forgot_password.code")}
+          autoComplete="one-time-code"
           required
           autoFocus
           value={code}
-          onChange={(e) => setCode(e.currentTarget.value)}
+          onChange={(e) => {
+            setCode(e.currentTarget.value)
+            clearFieldError("code")
+          }}
           error={errors.fields.code}
         />
         <PasswordInput
           label={t("tenon.password.new")}
+          description={t("tenon.password.rule")}
+          autoComplete="new-password"
           leftSection={leftIcons ? <IconLock size={16} stroke={1.6} /> : undefined}
           required
           value={password}
-          onChange={(e) => setPassword(e.currentTarget.value)}
+          onChange={(e) => {
+            setPassword(e.currentTarget.value)
+            clearFieldError("password")
+          }}
           error={errors.fields.password}
         />
         <PasswordInput
           label={t("tenon.password.confirm")}
+          autoComplete="new-password"
           leftSection={leftIcons ? <IconLock size={16} stroke={1.6} /> : undefined}
           required
           value={confirmPassword}
-          onChange={(e) => setConfirmPassword(e.currentTarget.value)}
+          onChange={(e) => {
+            setConfirmPassword(e.currentTarget.value)
+            clearFieldError("confirm")
+          }}
           error={errors.fields.confirm}
         />
         <Button type="submit" loading={pending} fullWidth size={submitSize}>
           {t("tenon.forgot_password.submit_reset")}
         </Button>
         <Group justify="space-between">
-          <Anchor component="button" type="button" size="sm" c="dimmed" onClick={() => setStep("email")}>
+          <Anchor
+            component="button"
+            type="button"
+            size="sm"
+            c="dimmed"
+            onClick={() => {
+              setErrors({ fields: {} })
+              setStep("email")
+            }}
+          >
             {t("tenon.forgot_password.resend")}
           </Anchor>
           {onBack && (

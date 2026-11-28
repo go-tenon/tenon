@@ -1,6 +1,6 @@
 // 开发环境测试账号快捷登录按钮：仅在开发环境按需挂载，点击直接调用登录并跳转目标页面。
 
-import { Button, Stack, Text } from "@mantine/core"
+import { Button, type ButtonProps, Stack, Text } from "@mantine/core"
 import { type ReactNode, useState } from "react"
 import { useApp } from "../app/app"
 import { notifyError } from "../components/feedback"
@@ -18,10 +18,25 @@ export interface DevSignInProps {
   redirect?: string
   /** 可选按钮文案，默认 tenon.dev_sign_in.submit。 */
   label?: ReactNode
+  /** 按钮上方的分隔内容（例如 Divider）。 */
+  divider?: ReactNode
+  /** 下方提示是否附带明文密码，默认 true。 */
+  showPassword?: boolean
+  /** 按钮尺寸。 */
+  size?: ButtonProps["size"]
 }
 
 /** 开发环境单键填充并登录测试账号按钮。 */
-export function DevSignIn({ login, email, password, redirect, label }: DevSignInProps): ReactNode {
+export function DevSignIn({
+  login,
+  email,
+  password,
+  redirect,
+  label,
+  divider,
+  showPassword = true,
+  size,
+}: DevSignInProps): ReactNode {
   const app = useApp()
   const t = useText()
   const [pending, setPending] = useState(false)
@@ -40,12 +55,13 @@ export function DevSignIn({ login, email, password, redirect, label }: DevSignIn
   }
 
   return (
-    <Stack gap={4} mt="md">
-      <Button variant="light" fullWidth loading={pending} onClick={() => void signIn()}>
+    <Stack gap="xs" mt="md">
+      {divider}
+      <Button variant="light" fullWidth size={size} loading={pending} onClick={() => void signIn()}>
         {label ?? t("tenon.dev_sign_in.submit")}
       </Button>
       <Text size="xs" c="dimmed" ta="center">
-        {email} ／ {password}
+        {showPassword ? `${email} ／ ${password}` : email}
       </Text>
     </Stack>
   )

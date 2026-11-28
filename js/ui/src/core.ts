@@ -47,6 +47,7 @@ export * from "./components/menu-badge"
 export * from "./components/page"
 export * from "./components/stat-card"
 export * from "./components/status-dot"
+export * from "./components/table-card"
 export * from "./components/truncated-text"
 export * from "./components/upload-queue"
 // ———————————————————————————— i18n ————————————————————————————

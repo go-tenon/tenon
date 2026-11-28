@@ -1,6 +1,6 @@
 // 头像上传字段：展示头像预览、选择上传图片与可选移除按钮，表单只提交返回的文件 ID。
 
-import { Avatar, Button, FileButton, Group, Stack, Text } from "@mantine/core"
+import { Avatar, Button, FileButton, Group, type MantineColor, type MantineRadius, Stack, Text } from "@mantine/core"
 import { type ReactNode, useState } from "react"
 import { useText } from "../../i18n/i18n"
 import { notifyError } from "../feedback"
@@ -29,8 +29,12 @@ export interface AvatarFieldProps {
   hint?: ReactNode
   /** 校验或服务端错误提示。 */
   error?: ReactNode
-  /** 头像圆角尺寸，默认 72。 */
+  /** 头像尺寸，默认 72。 */
   size?: number
+  /** 头像圆角，默认 "xl"。 */
+  radius?: MantineRadius
+  /** 无头像图时首字符占位底色，默认 "brand"。 */
+  color?: MantineColor
 }
 
 /** 头像上传与预览字段。 */
@@ -44,6 +48,8 @@ export function AvatarField({
   hint,
   error,
   size = 72,
+  radius = "xl",
+  color = "brand",
 }: AvatarFieldProps): ReactNode {
   const t = useText()
   const [uploading, setUploading] = useState(false)
@@ -69,7 +75,7 @@ export function AvatarField({
         </Text>
       )}
       <Group gap="md">
-        <Avatar src={previewUrl || null} size={size} radius="xl">
+        <Avatar src={previewUrl || null} size={size} radius={radius} color={color}>
           {name.slice(0, 1)}
         </Avatar>
         <Stack gap={6}>

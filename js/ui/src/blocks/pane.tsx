@@ -540,11 +540,10 @@ export function InspectorSkeleton({ title, onClose, closeLabel, back, rows = 6 }
             <ActionIcon
               variant="subtle"
               color="gray"
-              size="sm"
               aria-label={closeLabel ?? t("tenon.common.close")}
               onClick={onClose}
             >
-              <IconX size={16} />
+              <IconX size={18} stroke={1.6} />
             </ActionIcon>
           )
         }

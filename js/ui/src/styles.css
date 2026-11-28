@@ -1500,6 +1500,23 @@
   background: var(--tn-surface);
 }
 
+.tn-table-card {
+  border: 1px solid var(--tn-border);
+  border-radius: var(--mantine-radius-default);
+  overflow: hidden;
+  background: var(--tn-surface);
+}
+
+.tn-table-card thead th {
+  background: var(--tn-canvas);
+  color: var(--tn-muted);
+  font-weight: 500;
+}
+
+.tn-table-card tbody tr:last-child td {
+  border-bottom: 0;
+}
+
 /* ———————————————— 描述列表 ———————————————— */
 
 /* 卡片中名称在左、值靠右，行间一条淡线；标题没有底色。值太长时在右侧换行。 */
@@ -1740,7 +1757,7 @@
   background: var(--mantine-primary-color-filled);
 }
 
-@media (max-width: 960px) {
+@media (min-width: 541px) and (max-width: 960px) {
   .tn-metric-strip {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
@@ -1908,6 +1925,7 @@
  */
 [data-tn-density="dense"] {
   --tn-control-height: 30px;
+  --tn-button-padding-x: 10px;
 
   & .mantine-Input-wrapper {
     --input-height-sm: 30px;
@@ -1930,6 +1948,7 @@
 
 [data-tn-density="inspector"] {
   --tn-control-height: 28px;
+  --tn-button-padding-x: 10px;
 
   & .mantine-Input-wrapper {
     --input-height-sm: 28px;
@@ -2145,6 +2164,10 @@
 .tn-inspector-field-label {
   flex: none;
   width: var(--tn-inspector-label-width, 84px);
+}
+
+.tn-inspector-field[data-align="start"] .tn-inspector-field-label {
+  padding-top: 6px;
 }
 
 .tn-inspector-field-value {
