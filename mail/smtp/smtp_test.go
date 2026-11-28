@@ -8,12 +8,15 @@ import (
 	"mime"
 	"net"
 	netmail "net/mail"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	tenonconfig "github.com/go-tenon/tenon/config"
 	"github.com/go-tenon/tenon/mail"
 	"github.com/go-tenon/tenon/mail/smtp"
 )
@@ -245,5 +248,18 @@ func TestConfig(t *testing.T) {
 	cfg = config(70000)
 	if _, err := smtp.New(cfg); err == nil || !strings.Contains(err.Error(), strconv.Itoa(65535)) {
 		t.Fatalf("bad port err = %v", err)
+	}
+
+	type appConfig struct {
+		SMTP smtp.Config `yaml:"smtp"`
+	}
+	p := filepath.Join(t.TempDir(), "app.yaml")
+	if err := os.WriteFile(p, []byte("smtp:\n  host: smtp.example.com\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tenonconfig.Load[appConfig](p); err == nil {
+		t.Fatal("expected error for missing from")
+	} else if got := strings.Count(err.Error(), "invalid message"); got != 1 {
+		t.Fatalf("expected 1 from error, got %d: %v", got, err)
 	}
 }

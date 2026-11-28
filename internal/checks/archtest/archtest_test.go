@@ -48,9 +48,8 @@ var rules = map[string]rule{
 	"period":    {layerFoundation, []string{"errorx"}},
 	"crypt":     {layerFoundation, []string{"errorx"}},
 	"telemetry": {layerFoundation, nil},
-	// 设计令牌：解析 theme/tokens.json，生成三套界面的主题。
 
-	"lock":        {layerInfrastructure, nil},
+	"lock":        {layerInfrastructure, []string{"logging"}},
 	"outbound":    {layerInfrastructure, nil},
 	"captcha":     {layerInfrastructure, []string{"errorx", "outbound"}},
 	"imgproxy":    {layerInfrastructure, nil},
@@ -58,12 +57,13 @@ var rules = map[string]rule{
 	"ratelimit":   {layerInfrastructure, []string{"errorx"}},
 	"document":    {layerInfrastructure, []string{"errorx"}},
 	"pdf":         {layerInfrastructure, []string{"doctor", "errorx"}},
-	"mail":        {layerInfrastructure, []string{"doctor", "i18n", "logging"}},
-	"sms":         {layerInfrastructure, []string{"errorx", "logging"}},
+	"mail":        {layerInfrastructure, []string{"doctor", "i18n", "internal/failover"}},
+	"sms":         {layerInfrastructure, []string{"errorx", "internal/failover"}},
 	"sms/aliyun":  {layerInfrastructure, []string{"internal/aliyunapi", "outbound", "sms"}},
 	"sms/tencent": {layerInfrastructure, []string{"outbound", "sms"}},
 	// 阿里云 OpenAPI 的签名和调用，push/aliyun 和 sms/aliyun 共用。
 	"internal/aliyunapi":    {layerInfrastructure, nil},
+	"internal/failover":     {layerInfrastructure, []string{"logging"}},
 	"internal/indexversion": {layerInfrastructure, []string{"errorx"}},
 	"natsx":                 {layerInfrastructure, []string{"logging"}},
 	"queue":                 {layerInfrastructure, []string{"database", "doctor", "errorx", "logging", "natsx"}},
@@ -104,7 +104,7 @@ var rules = map[string]rule{
 	"queue/queueapi":              {layerEntry, []string{"errorx", "httpx", "i18n", "identity", "logging", "page", "queue"}},
 	"schedule/schedulecmd":        {layerEntry, []string{"command", "schedule"}},
 	"schedule/scheduleapi":        {layerEntry, []string{"database", "errorx", "httpx", "i18n", "identity", "logging", "page", "queue", "schedule"}},
-	"filesystem/fileapi":          {layerEntry, []string{"errorx", "filesystem", "httpx", "identity"}},
+	"filesystem/fileapi":          {layerEntry, []string{"filesystem", "httpx", "identity"}},
 
 	"apitoken":                     {layerFeature, []string{"database", "errorx", "identity"}},
 	"authz":                        {layerFeature, []string{"cache", "database", "errorx", "identity", "logging"}},

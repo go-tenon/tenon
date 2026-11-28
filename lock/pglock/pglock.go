@@ -84,24 +84,28 @@ func Cleanup(db bun.IDB) func(ctx context.Context, limit int) (int, error) {
 		panic("pglock: nil database")
 	}
 	return func(ctx context.Context, limit int) (int, error) {
-		if limit <= 0 {
-			return 0, errors.New("pglock: cleanup limit must be positive")
-		}
-		res, err := db.NewRaw(`
-DELETE FROM locks WHERE name IN (
-    SELECT name FROM locks WHERE expires_at <= clock_timestamp() ORDER BY expires_at LIMIT ? FOR UPDATE SKIP LOCKED
-)`, limit).Exec(ctx)
-		if err != nil {
-			return 0, errors.Wrap(err, "pglock: cleanup")
-		}
-		n, err := res.RowsAffected()
-		return int(n), errors.Wrap(err, "pglock: cleanup")
+		return cleanup(ctx, db, limit)
 	}
 }
 
 // Cleanup 删除最多 limit 个已经过期的锁，返回删除的个数，可以直接交给 schedule.Cleanup 定时执行。
 func (s *Store) Cleanup(ctx context.Context, limit int) (int, error) {
-	return Cleanup(s.db)(ctx, limit)
+	return cleanup(ctx, s.db, limit)
+}
+
+func cleanup(ctx context.Context, db bun.IDB, limit int) (int, error) {
+	if limit <= 0 {
+		return 0, errors.New("pglock: cleanup limit must be positive")
+	}
+	res, err := db.NewRaw(`
+DELETE FROM locks WHERE name IN (
+    SELECT name FROM locks WHERE expires_at <= clock_timestamp() ORDER BY expires_at LIMIT ? FOR UPDATE SKIP LOCKED
+)`, limit).Exec(ctx)
+	if err != nil {
+		return 0, errors.Wrap(err, "pglock: cleanup")
+	}
+	n, err := res.RowsAffected()
+	return int(n), errors.Wrap(err, "pglock: cleanup")
 }
 
 // exec 执行 query，返回是否有行受影响。

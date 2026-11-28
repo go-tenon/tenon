@@ -84,7 +84,7 @@ func TestConfigLoad(t *testing.T) {
 		"limits":       {"filesystem:\n  max_upload_size: 0\n" + disks, "filesystem: max_upload_size"},
 		"local":        {"filesystem:\n  disks:\n    local:\n      root: x\n", "filesystem.disks.local: public_url"},
 		"s3":           {"filesystem:\n  disks:\n    local:\n      root: x\n      public_url: /s\n    s3:\n      region: r\n", "filesystem.disks.s3: bucket is required"},
-		"default disk": {"filesystem:\n  default_disk: s3\n  disks:\n    local:\n      root: x\n      public_url: /s\n", `default_disk "s3" must be local or s3 and configured`},
+		"default disk": {"filesystem:\n  default_disk: s3\n  disks:\n    local:\n      root: x\n      public_url: /s\n", `default_disk "s3" must be configured under disks`},
 		"no disks":     {"filesystem: {}\n", `default_disk "local"`},
 	} {
 		_, err := config.Load[appConfig](write(name+".yaml", c.body))

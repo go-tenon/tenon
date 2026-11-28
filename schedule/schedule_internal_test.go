@@ -10,11 +10,12 @@ import (
 	"github.com/cockroachdb/errors"
 )
 
-// stubStore 是包内测试使用的轻量内存 Store，支持模拟租约丢失。
+// stubStore 是包内测试使用的轻量内存 Store，支持模拟租约丢失与续期错误。
 type stubStore struct {
-	mu       sync.Mutex
-	loseNext bool
-	entries  map[string]*stubEntry
+	mu         sync.Mutex
+	loseNext   bool
+	refreshErr error
+	entries    map[string]*stubEntry
 }
 
 type stubEntry struct {
@@ -70,6 +71,9 @@ func (s *stubStore) AcquireRunning(_ context.Context, name, owner string, ttl ti
 func (s *stubStore) Refresh(_ context.Context, name, owner string, ttl time.Duration) (bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.refreshErr != nil {
+		return false, s.refreshErr
+	}
 	if s.loseNext {
 		return false, nil
 	}
@@ -160,6 +164,25 @@ func TestLeaseLossCancelsTask(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		store := newStubStore()
 		store.loseNext = true
+		s := New(store, DefaultConfig(), nil)
+		var cause error
+		s.Add("long", "@everysecond", func(ctx context.Context) error {
+			<-ctx.Done()
+			cause = context.Cause(ctx)
+			return ctx.Err()
+		})
+		err := s.RunDue(context.Background(), time.Now().Truncate(time.Second))
+		if !errors.Is(err, ErrLockLost) || !errors.Is(cause, ErrLockLost) {
+			t.Fatalf("err=%v cause=%v, want ErrLockLost", err, cause)
+		}
+	})
+}
+
+// 续期持续返回错误并在租约期满后仍未恢复时，以 ErrLockLost 取消任务 ctx。
+func TestLeaseExpiryOnPersistentRefreshError(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		store := newStubStore()
+		store.refreshErr = errors.New("db unavailable")
 		s := New(store, DefaultConfig(), nil)
 		var cause error
 		s.Add("long", "@everysecond", func(ctx context.Context) error {

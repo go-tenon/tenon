@@ -111,7 +111,7 @@ func newQueryHook(o options, cfg Config, servers []*pgconn.Config) *queryHook {
 	if o.meters == nil && cfg.SlowQuery <= 0 {
 		return nil
 	}
-	h := &queryHook{slow: cfg.SlowQuery, logger: o.logger}
+	h := &queryHook{slow: cfg.SlowQuery, logger: logging.Or(o.logger).With(logging.AttrComponent, "database")}
 	for _, c := range servers {
 		h.servers = append(h.servers, []attribute.KeyValue{
 			attrSystem.String("postgresql"),
@@ -120,10 +120,6 @@ func newQueryHook(o options, cfg Config, servers []*pgconn.Config) *queryHook {
 			attrPort.Int(int(c.Port)),
 		})
 	}
-	if h.logger == nil {
-		h.logger = slog.Default()
-	}
-	h.logger = h.logger.With("component", "database")
 	if o.meters != nil {
 		duration, err := o.meters.Meter(scopeName).Float64Histogram("db.client.operation.duration",
 			metric.WithUnit("s"),

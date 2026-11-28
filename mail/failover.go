@@ -3,16 +3,15 @@ package mail
 import (
 	"context"
 	"log/slog"
-	"sync"
 	"time"
 
 	"github.com/cockroachdb/errors"
 
-	"github.com/go-tenon/tenon/logging"
+	"github.com/go-tenon/tenon/internal/failover"
 )
 
 // DefaultCooldown 是 FailoverOptions.Cooldown 不大于 0 时，一个发送器失败后被排到最后的时长。
-const DefaultCooldown = time.Minute
+const DefaultCooldown = failover.DefaultCooldown
 
 // Named 是 Failover 中的一个发送器，Name 出现在日志和错误中，例如 resend、ses。
 type Named struct {
@@ -38,95 +37,30 @@ type FailoverOptions struct {
 //
 // mailers 为空、名称为空或重复、Mailer 为 nil 时 panic。
 func Failover(mailers []Named, opts FailoverOptions) Mailer {
-	if len(mailers) == 0 {
-		panic("mail: failover needs at least one mailer")
+	items := make([]failover.Named[Mailer], len(mailers))
+	for i, m := range mailers {
+		items[i] = failover.Named[Mailer]{Name: m.Name, Target: m.Mailer}
 	}
-	seen := map[string]bool{}
-	for _, m := range mailers {
-		switch {
-		case m.Name == "":
-			panic("mail: failover mailer name is required")
-		case m.Mailer == nil:
-			panic("mail: failover mailer " + m.Name + " is nil")
-		case seen[m.Name]:
-			panic("mail: duplicate failover mailer " + m.Name)
-		}
-		seen[m.Name] = true
-	}
-	f := &failover{
-		mailers:   append([]Named(nil), mailers...),
-		cooldown:  opts.Cooldown,
-		logger:    logging.Or(opts.Logger).With(logging.AttrComponent, "mail"),
-		downUntil: make([]time.Time, len(mailers)),
-	}
-	if f.cooldown <= 0 {
-		f.cooldown = DefaultCooldown
-	}
-	return f
+	return failoverMailer{failover.New(items, failover.Options{
+		Cooldown: opts.Cooldown,
+		Logger:   opts.Logger,
+	}, failover.Config[Mailer, Message]{
+		Component:    "mail",
+		TargetNoun:   "mailer",
+		FallbackMsg:  "mail sent by a fallback mailer",
+		RecoveredMsg: "mailer recovered",
+		RecoveredKey: "mailer",
+		Send:         func(ctx context.Context, m Mailer, msg Message) error { return m.Send(ctx, msg) },
+		Stop:         func(ctx context.Context, err error) bool { return errors.Is(err, ErrInvalid) || ctx.Err() != nil },
+	})}
 }
 
-// failover 按顺序尝试多个发送方，失败的发送方冷却一段时间后再用。
-type failover struct {
-	mailers  []Named
-	cooldown time.Duration
-	logger   *slog.Logger
-
-	mu        sync.Mutex
-	downUntil []time.Time // 每个发送器最近一次失败后的冷却截止时间；零值表示正常
+// failoverMailer 适配 failover.Runner 到 Mailer 接口。
+type failoverMailer struct {
+	r *failover.Runner[Mailer, Message]
 }
 
 // Send 依次用各个发送方发送 msg，第一个成功时返回；全部失败时返回每个发送方的错误。
-func (f *failover) Send(ctx context.Context, msg Message) error {
-	var errs []error
-	var failed []string
-	for _, i := range f.order() {
-		m := f.mailers[i]
-		err := m.Mailer.Send(ctx, msg)
-		if err == nil {
-			f.succeeded(ctx, i, failed, errs)
-			return nil
-		}
-		errs = append(errs, errors.Wrapf(err, "mail: %s", m.Name))
-		// 邮件不合法时换哪个发送器都一样；调用方已经放弃时直接返回。
-		if errors.Is(err, ErrInvalid) || ctx.Err() != nil {
-			break
-		}
-		failed = append(failed, m.Name)
-		f.mu.Lock()
-		f.downUntil[i] = time.Now().Add(f.cooldown)
-		f.mu.Unlock()
-	}
-	return errors.Join(errs...)
-}
-
-// order 返回本次尝试的顺序：按配置的顺序，冷却中的发送器排到最后。
-func (f *failover) order() []int {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	now := time.Now()
-	order := make([]int, 0, len(f.mailers))
-	var cooling []int
-	for i := range f.mailers {
-		if now.Before(f.downUntil[i]) {
-			cooling = append(cooling, i)
-		} else {
-			order = append(order, i)
-		}
-	}
-	return append(order, cooling...)
-}
-
-// succeeded 记录第 i 个发送器发出了邮件：它之前失败过时记录恢复；前面有发送器失败时记录换用。
-func (f *failover) succeeded(ctx context.Context, i int, failed []string, errs []error) {
-	f.mu.Lock()
-	recovered := !f.downUntil[i].IsZero()
-	f.downUntil[i] = time.Time{}
-	f.mu.Unlock()
-	name := f.mailers[i].Name
-	if len(failed) > 0 {
-		f.logger.WarnContext(ctx, "mail sent by a fallback mailer", "sent_by", name, "failed", failed, "error", errors.Join(errs...))
-	}
-	if recovered {
-		f.logger.InfoContext(ctx, "mailer recovered", "mailer", name)
-	}
+func (f failoverMailer) Send(ctx context.Context, msg Message) error {
+	return f.r.Send(ctx, msg)
 }

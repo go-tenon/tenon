@@ -233,21 +233,7 @@ func (s *slide) blocks(tree *ooxml.Node, blocks *[]string) error {
 
 // add 追加一个非空的块，并把它和它的分隔符计入输出预算。
 func (s *slide) add(blocks *[]string, block string) error {
-	if block == "" {
-		return nil
-	}
-	if s.output >= 0 {
-		size := int64(len(block))
-		if len(*blocks) > 0 {
-			size += 2
-		}
-		if size > s.output {
-			return &convert.LimitError{Limit: convert.LimitOutput, Max: s.limits.MaxOutputBytes}
-		}
-		s.output -= size
-	}
-	*blocks = append(*blocks, block)
-	return nil
+	return mdwrite.AppendBlock(blocks, block, &s.output, s.limits.MaxOutputBytes)
 }
 
 // table 返回一个表格，它的上限是把之前的分隔符加入 blocks 之后剩下的输出预算。

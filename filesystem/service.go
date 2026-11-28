@@ -207,18 +207,7 @@ func (s *Service) Upload(ctx context.Context, owner identity.Subject, in FileInp
 		return File{}, err
 	}
 	q := s.db.NewUpdate().Model((*File)(nil)).Where("id = ?", r.ID)
-	changed := false
-	if detected != "" && mediaType(r.ContentType) == "application/octet-stream" && detected != "application/octet-stream" {
-		q = q.Set("content_type = ?", detected)
-		r.ContentType = detected
-		changed = true
-	}
-	if meta != (Meta{}) {
-		q = q.Set("meta = ?", meta)
-		r.Meta = meta
-		changed = true
-	}
-	if changed {
+	if applyDetectedMeta(&r, q, detected, meta) {
 		if _, err := q.Exec(ctx); err != nil {
 			bg := context.WithoutCancel(ctx)
 			_ = s.disks[r.Disk].Delete(bg, r.Key)
@@ -251,15 +240,7 @@ func (s *Service) Confirm(ctx context.Context, owner identity.Subject, id uuid.U
 	}
 	q := s.db.NewUpdate().Model((*File)(nil)).
 		Set("status = ?", StatusReady).Set("expires_at = NULL")
-	// 客户端上传时只给了兜底类型（application/octet-stream）且探测出了规范类型时，写回规范类型供业务使用。
-	if detected != "" && mediaType(r.ContentType) == "application/octet-stream" && detected != "application/octet-stream" {
-		q = q.Set("content_type = ?", detected)
-		r.ContentType = detected
-	}
-	if meta != (Meta{}) {
-		q = q.Set("meta = ?", meta)
-		r.Meta = meta
-	}
+	applyDetectedMeta(&r, q, detected, meta)
 	err = q.Where("id = ?", id).Where("status = ?", StatusTemporary).Where("expires_at > ?", time.Now().UTC()).
 		Returning("updated_at").Scan(ctx, &r.UpdatedAt)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -306,6 +287,22 @@ func (s *Service) validateAndExtractMeta(ctx context.Context, r File, accept Acc
 		}
 	}
 	return detected, meta, nil
+}
+
+// applyDetectedMeta 把探测到的规范 content_type（当上传时为兜底类型时）与图片尺寸写入更新语句和记录，返回是否有变更。
+func applyDetectedMeta(r *File, q *bun.UpdateQuery, detected string, meta Meta) bool {
+	changed := false
+	if detected != "" && mediaType(r.ContentType) == "application/octet-stream" && detected != "application/octet-stream" {
+		q.Set("content_type = ?", detected)
+		r.ContentType = detected
+		changed = true
+	}
+	if meta != (Meta{}) {
+		q.Set("meta = ?", meta)
+		r.Meta = meta
+		changed = true
+	}
+	return changed
 }
 
 // URL 返回文件 id 的公开访问地址；id 为 nil 时返回空字符串。

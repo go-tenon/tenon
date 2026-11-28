@@ -119,12 +119,23 @@ func escapeCells(row []string) []string {
 	return cells
 }
 
-// Len 返回已经添加的行数，包括表头。
-func (t *Table) Len() int {
-	if t.hasHeader {
-		return len(t.rows) + 1
+// AppendBlock 把非空块追加到 blocks，并在 budget >= 0 时扣减含 "\n\n" 分隔符在内的输出字节预算。
+func AppendBlock(blocks *[]string, block string, budget *int64, maxBytes int64) error {
+	if block == "" {
+		return nil
 	}
-	return len(t.rows)
+	if *budget >= 0 {
+		size := int64(len(block))
+		if len(*blocks) > 0 {
+			size += 2
+		}
+		if size > *budget {
+			return &convert.LimitError{Limit: convert.LimitOutput, Max: maxBytes}
+		}
+		*budget -= size
+	}
+	*blocks = append(*blocks, block)
+	return nil
 }
 
 // size 返回渲染后表格的长度。

@@ -37,12 +37,9 @@ func (c *Config) SetDefaults() {
 	*c = Config{Port: 587, TLS: TLSStartTLS, Timeout: 10 * time.Second}
 }
 
-// Validate 检查配置完整；设置了 Username 时 TLS 不能是 none。
+// Validate 检查除发件人之外的传输配置；From 由其自身的 Validate 检查。
 func (c Config) Validate() error {
 	var errs []error
-	if err := c.From.Validate(); err != nil {
-		errs = append(errs, errors.Wrap(err, "from"))
-	}
 	if strings.TrimSpace(c.Host) == "" {
 		errs = append(errs, errors.New("host is required"))
 	}
@@ -70,6 +67,9 @@ var _ mail.Mailer = (*Mailer)(nil)
 
 // New 创建 SMTP 发送器，发送时才连接服务器。
 func New(cfg Config) (*Mailer, error) {
+	if err := cfg.From.Validate(); err != nil {
+		return nil, errors.Wrap(err, "smtp: from")
+	}
 	if err := cfg.Validate(); err != nil {
 		return nil, errors.Wrap(err, "smtp")
 	}

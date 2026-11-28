@@ -68,8 +68,8 @@ func (c Config) Validate() error {
 		"s3_private":    !c.Disks.S3Private.IsZero(),
 	}
 	var errs []error
-	if !configured[c.DefaultDisk] {
-		errs = append(errs, errors.Newf("default_disk %q must be local or s3 and configured under disks", c.DefaultDisk))
+	if strings.TrimSpace(c.DefaultDisk) != "" && !configured[c.DefaultDisk] {
+		errs = append(errs, errors.Newf("default_disk %q must be configured under disks", c.DefaultDisk))
 	}
 	if strings.TrimSpace(c.PrivateDisk) != "" && !configured[c.PrivateDisk] {
 		errs = append(errs, errors.Newf("private_disk %q must be configured under disks", c.PrivateDisk))

@@ -167,29 +167,26 @@ func (c *Cache[T]) Forget(ctx context.Context, key string) error {
 }
 
 // Invalidate 让 Redis 上带有 tags 中任何一个的缓存值失效，跨 Cache 类型共享。
+// tag 保留时长为 defaultTagTTL（24 小时）；ttl 超过 12 小时的 Cache 请使用 (*Cache[T]).Invalidate。
 func Invalidate(ctx context.Context, rdb Client, tags ...string) error {
 	if rdb == nil {
 		panic("cache: nil client")
 	}
-	var errs []error
-	for _, tag := range tags {
-		// 版本不存在（从未读取或已被淘汰）时 SetXX 不写入新键：之后的 Remember 会创建一个随机的新版本，与缓存中的值都不一致。
-		if err := rdb.SetXX(ctx, tagKey(tag), randomVersion(), defaultTagTTL).Err(); err != nil {
-			errs = append(errs, errors.Wrapf(err, "cache: invalidate %q", tag))
-		}
-	}
-	return errors.Join(errs...)
+	return invalidateTags(ctx, rdb, defaultTagTTL, tags)
 }
 
 // Invalidate 让带有 tags 中任何一个的值失效：替换这些 tag 的版本，之后的 Remember 发现版本不一致时重新加载。
 // tag 在共用同一个 Redis 的所有 Cache 之间共享，Invalidate 一个 tag 影响所有 Cache 中带有它的值。
 // 和 Forget 一样，数据修改之后、事务提交之后调用。更新版本失败时返回错误，其余的 tag 照常处理。
 func (c *Cache[T]) Invalidate(ctx context.Context, tags ...string) error {
-	ttl := max(c.ttl*2, defaultTagTTL)
+	return invalidateTags(ctx, c.rdb, max(c.ttl*2, defaultTagTTL), tags)
+}
+
+// invalidateTags 替换已有 tag 的版本键；不存在时 SetXX 不写入新键，避免动态实体 tag 积累。
+func invalidateTags(ctx context.Context, rdb Client, ttl time.Duration, tags []string) error {
 	var errs []error
 	for _, tag := range tags {
-		// 版本不存在（从未读取或已被淘汰）时 SetXX 不写入新键：之后的 Remember 会创建一个随机的新版本，与缓存中的值都不一致。
-		if err := c.rdb.SetXX(ctx, tagKey(tag), randomVersion(), ttl).Err(); err != nil {
+		if err := rdb.SetXX(ctx, tagKey(tag), randomVersion(), ttl).Err(); err != nil {
 			errs = append(errs, errors.Wrapf(err, "cache: invalidate %q", tag))
 		}
 	}

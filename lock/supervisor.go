@@ -8,6 +8,8 @@ import (
 	"time"
 
 	"github.com/cockroachdb/errors"
+
+	"github.com/go-tenon/tenon/logging"
 )
 
 var (
@@ -90,10 +92,7 @@ func NewSupervisor[K comparable, V any](opts SupervisorOptions[K, V]) *Superviso
 	if opts.MaxBackoff <= 0 {
 		opts.MaxBackoff = defaultMaxBackoff
 	}
-	logger := opts.Logger
-	if logger == nil {
-		logger = slog.Default()
-	}
+	logger := logging.Or(opts.Logger).With(logging.AttrComponent, "lock")
 	return &Supervisor[K, V]{
 		opts:    opts,
 		logger:  logger,

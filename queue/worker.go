@@ -91,7 +91,7 @@ type WorkerOption func(*Worker)
 func WithLogger(logger *slog.Logger) WorkerOption {
 	return func(w *Worker) {
 		if logger != nil {
-			w.logger = logger.With(logging.AttrComponent, "queue")
+			w.logger = logging.Or(logger).With(logging.AttrComponent, "queue")
 		}
 	}
 }

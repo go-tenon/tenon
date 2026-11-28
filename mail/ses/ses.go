@@ -27,16 +27,12 @@ type Config struct {
 	ConfigurationSet string       `yaml:"configuration_set"` // 可选，用于事件发布和专用 IP 池
 }
 
-// Validate 检查配置完整。
+// Validate 检查除发件人之外的 AWS 凭证配置；From 由其自身的 Validate 检查。
 func (c Config) Validate() error {
-	var errs []error
-	if err := c.From.Validate(); err != nil {
-		errs = append(errs, errors.Wrap(err, "from"))
-	}
 	if (strings.TrimSpace(c.AccessKey) == "") != (strings.TrimSpace(c.SecretKey) == "") {
-		errs = append(errs, errors.New("access_key and secret_key must be set together"))
+		return errors.New("access_key and secret_key must be set together")
 	}
-	return errors.Join(errs...)
+	return nil
 }
 
 // Mailer 通过 SES 发送邮件，可并发使用。
@@ -50,15 +46,20 @@ var _ mail.Mailer = (*Mailer)(nil)
 
 // New 加载 AWS 配置并创建 SES 客户端，不访问网络。凭证在第一次发送时才解析。
 func New(cfg Config) (*Mailer, error) {
+	if err := cfg.From.Validate(); err != nil {
+		return nil, errors.Wrap(err, "ses: from")
+	}
 	if err := cfg.Validate(); err != nil {
 		return nil, errors.Wrap(err, "ses")
 	}
 	var opts []func(*awsconfig.LoadOptions) error
-	if cfg.Region != "" {
-		opts = append(opts, awsconfig.WithRegion(cfg.Region))
+	if region := strings.TrimSpace(cfg.Region); region != "" {
+		opts = append(opts, awsconfig.WithRegion(region))
 	}
-	if cfg.AccessKey != "" {
-		opts = append(opts, awsconfig.WithCredentialsProvider(credentials.NewStaticCredentialsProvider(cfg.AccessKey, cfg.SecretKey, "")))
+	accessKey := strings.TrimSpace(cfg.AccessKey)
+	secretKey := strings.TrimSpace(cfg.SecretKey)
+	if accessKey != "" {
+		opts = append(opts, awsconfig.WithCredentialsProvider(credentials.NewStaticCredentialsProvider(accessKey, secretKey, "")))
 	}
 	awsCfg, err := awsconfig.LoadDefaultConfig(context.Background(), opts...)
 	if err != nil {

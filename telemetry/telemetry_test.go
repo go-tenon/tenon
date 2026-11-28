@@ -7,6 +7,9 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 
@@ -16,6 +19,7 @@ import (
 	resourcepb "go.opentelemetry.io/proto/otlp/resource/v1"
 	"google.golang.org/protobuf/proto"
 
+	"github.com/go-tenon/tenon/config"
 	"github.com/go-tenon/tenon/logging"
 	"github.com/go-tenon/tenon/telemetry"
 )
@@ -147,16 +151,25 @@ func TestOpenDisabled(t *testing.T) {
 func TestValidate(t *testing.T) {
 	t.Parallel()
 	for name, cfg := range map[string]telemetry.Config{
-		"relative endpoint":      {Endpoint: "openobserve:5080", SampleRatio: 1},
-		"other scheme":           {Endpoint: "grpc://openobserve:4317", SampleRatio: 1},
-		"ratio above 1":          {SampleRatio: 1.5},
-		"negative ratio":         {SampleRatio: -0.1},
+		"relative endpoint": {Endpoint: "openobserve:5080", SampleRatio: 1},
+		"other scheme":      {Endpoint: "grpc://openobserve:4317", SampleRatio: 1},
+		"ratio above 1":     {SampleRatio: 1.5},
+		"negative ratio":    {SampleRatio: -0.1},
+	} {
+		if err := cfg.Validate(); err == nil {
+			t.Errorf("%s: no error", name)
+		}
+		if _, err := telemetry.Open(context.Background(), cfg); err == nil {
+			t.Errorf("%s: Open accepted it", name)
+		}
+	}
+	for name, cfg := range map[string]telemetry.Config{
 		"browser missing token":  {SampleRatio: 1, Browser: telemetry.BrowserConfig{Site: "https://o2.example.com"}},
 		"browser missing site":   {SampleRatio: 1, Browser: telemetry.BrowserConfig{ClientToken: "rum-token"}},
 		"browser invalid scheme": {SampleRatio: 1, Browser: telemetry.BrowserConfig{Site: "ftp://o2.example.com", ClientToken: "rum-token"}},
 		"browser site with path": {SampleRatio: 1, Browser: telemetry.BrowserConfig{Site: "https://o2.example.com/api", ClientToken: "rum-token"}},
 	} {
-		if err := cfg.Validate(); err == nil {
+		if err := cfg.Browser.Validate(); err == nil {
 			t.Errorf("%s: no error", name)
 		}
 		if _, err := telemetry.Open(context.Background(), cfg); err == nil {
@@ -210,5 +223,23 @@ func TestValidate(t *testing.T) {
 	}
 	if _, ok := (telemetry.Config{}).BrowserRuntime("web"); ok {
 		t.Error("empty browser config should not be enabled")
+	}
+}
+
+func TestConfigLoadDoesNotDuplicateErrors(t *testing.T) {
+	t.Parallel()
+	type appConfig struct {
+		Telemetry telemetry.Config `yaml:"telemetry"`
+	}
+	p := filepath.Join(t.TempDir(), "app.yaml")
+	if err := os.WriteFile(p, []byte("telemetry:\n  browser:\n    site: https://o2.example.com\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_, err := config.Load[appConfig](p)
+	if err == nil {
+		t.Fatal("expected error")
+	}
+	if got := strings.Count(err.Error(), "client_token must both be set"); got != 1 {
+		t.Fatalf("expected 1 error, got %d: %v", got, err)
 	}
 }

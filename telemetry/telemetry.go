@@ -75,10 +75,10 @@ func (b BrowserConfig) Validate() error {
 		return nil
 	}
 	if site == "" || token == "" {
-		return fmt.Errorf("browser: site and client_token must both be set")
+		return fmt.Errorf("site and client_token must both be set")
 	}
 	if _, _, err := parseBrowserSite(site, b.InsecureHTTP); err != nil {
-		return fmt.Errorf("browser: %w", err)
+		return err
 	}
 	return nil
 }
@@ -159,13 +159,10 @@ func DefaultConfig() Config {
 // SetDefaults 实现 config.Defaulter，使 config.Load 自动填充默认值。
 func (c *Config) SetDefaults() { *c = DefaultConfig() }
 
-// Validate 检查接收地址、采样比例与浏览器端观测配置。
+// Validate 检查接收地址和采样比例；Browser 配置由其自身的 Validate 检查。
 func (c Config) Validate() error {
 	if c.SampleRatio < 0 || c.SampleRatio > 1 {
 		return fmt.Errorf("sample_ratio must be between 0 and 1")
-	}
-	if err := c.Browser.Validate(); err != nil {
-		return err
 	}
 	if c.Endpoint == "" {
 		return nil
@@ -196,10 +193,13 @@ type Providers struct {
 //
 // cfg.Endpoint 为空时返回空操作的 Provider，调用方按同样的方式使用它。
 //
-// 开启推送时，Open 设置 OpenTelemetry 的全局错误处理：导出失败用 slog.Default() 记录为 component=telemetry 的错误日志。
+// 开启推送时，Open 设置 OpenTelemetry 的全局错误处理：导出失败时通过标准错误输出日志，避免递归触发 slog 导出循环。
 func Open(ctx context.Context, cfg Config) (*Providers, error) {
 	if err := cfg.Validate(); err != nil {
 		return nil, fmt.Errorf("telemetry: %w", err)
+	}
+	if err := cfg.Browser.Validate(); err != nil {
+		return nil, fmt.Errorf("telemetry: browser: %w", err)
 	}
 	if cfg.Endpoint == "" {
 		return &Providers{

@@ -91,11 +91,17 @@ func (s *Schema) Validate(raw []byte, dst any, prefix string) ([]*huma.ErrorDeta
 	return nil, json.Unmarshal(raw, dst)
 }
 
+// resolveSchema 解引用 sc 中的 $ref；不是引用或目标不存在时原样返回。
+func (s *Schema) resolveSchema(sc *huma.Schema) *huma.Schema {
+	if sc != nil && sc.Ref != "" {
+		return s.registry.SchemaFromRef(sc.Ref)
+	}
+	return sc
+}
+
 // fillDefaults 为 obj 中没有提供的字段填上 schema 的 default，嵌套的对象和对象数组同样处理，返回是否实际写入了默认值。
 func (s *Schema) fillDefaults(sc *huma.Schema, obj map[string]any) bool {
-	if sc != nil && sc.Ref != "" {
-		sc = s.registry.SchemaFromRef(sc.Ref)
-	}
+	sc = s.resolveSchema(sc)
 	if sc == nil {
 		return false
 	}
@@ -114,11 +120,7 @@ func (s *Schema) fillDefaults(sc *huma.Schema, obj map[string]any) bool {
 			continue
 		}
 		if list, isArr := value.([]any); isArr {
-			resolved := prop
-			if resolved != nil && resolved.Ref != "" {
-				resolved = s.registry.SchemaFromRef(resolved.Ref)
-			}
-			if resolved != nil && resolved.Items != nil {
+			if resolved := s.resolveSchema(prop); resolved != nil && resolved.Items != nil {
 				for _, elem := range list {
 					if nested, isObj := elem.(map[string]any); isObj && s.fillDefaults(resolved.Items, nested) {
 						changed = true
@@ -132,9 +134,7 @@ func (s *Schema) fillDefaults(sc *huma.Schema, obj map[string]any) bool {
 
 // fillRawDefaults 在原始 JSON 字节上仅补充缺失的默认值字段，保留所有已提供字段的原始 json.RawMessage（不经过 float64 转换）。
 func (s *Schema) fillRawDefaults(sc *huma.Schema, raw []byte) ([]byte, error) {
-	if sc != nil && sc.Ref != "" {
-		sc = s.registry.SchemaFromRef(sc.Ref)
-	}
+	sc = s.resolveSchema(sc)
 	if sc == nil {
 		return raw, nil
 	}
@@ -157,10 +157,7 @@ func (s *Schema) fillRawDefaults(sc *huma.Schema, raw []byte) ([]byte, error) {
 		if !ok {
 			continue
 		}
-		resolved := prop
-		if resolved != nil && resolved.Ref != "" {
-			resolved = s.registry.SchemaFromRef(resolved.Ref)
-		}
+		resolved := s.resolveSchema(prop)
 		if resolved == nil {
 			continue
 		}

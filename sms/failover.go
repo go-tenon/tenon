@@ -3,16 +3,15 @@ package sms
 import (
 	"context"
 	"log/slog"
-	"sync"
 	"time"
 
 	"github.com/cockroachdb/errors"
 
-	"github.com/go-tenon/tenon/logging"
+	"github.com/go-tenon/tenon/internal/failover"
 )
 
 // DefaultCooldown 是 FailoverOptions.Cooldown 不大于 0 时，一个服务商失败后被排到最后的时长。
-const DefaultCooldown = time.Minute
+const DefaultCooldown = failover.DefaultCooldown
 
 // Named 是 Failover 中的一个服务商，Name 出现在日志和错误中，例如 aliyun、tencent。
 type Named struct {
@@ -37,99 +36,35 @@ type FailoverOptions struct {
 // 换用后面的服务商时，前一个可能其实已经发出（例如响应超时），用户会收到两条。
 // senders 为空、名称为空或重复、Sender 为 nil 时 panic。
 func Failover(senders []Named, opts FailoverOptions) Sender {
-	if len(senders) == 0 {
-		panic("sms: failover needs at least one sender")
+	items := make([]failover.Named[Sender], len(senders))
+	for i, s := range senders {
+		items[i] = failover.Named[Sender]{Name: s.Name, Target: s.Sender}
 	}
-	seen := map[string]bool{}
-	for _, s := range senders {
-		switch {
-		case s.Name == "":
-			panic("sms: failover sender name is required")
-		case s.Sender == nil:
-			panic("sms: failover sender " + s.Name + " is nil")
-		case seen[s.Name]:
-			panic("sms: duplicate failover sender " + s.Name)
-		}
-		seen[s.Name] = true
-	}
-	f := &failover{
-		senders:   append([]Named(nil), senders...),
-		cooldown:  opts.Cooldown,
-		logger:    logging.Or(opts.Logger).With(logging.AttrComponent, "sms"),
-		downUntil: make([]time.Time, len(senders)),
-	}
-	if f.cooldown <= 0 {
-		f.cooldown = DefaultCooldown
-	}
-	return f
+	return failoverSender{failover.New(items, failover.Options{
+		Cooldown: opts.Cooldown,
+		Logger:   opts.Logger,
+	}, failover.Config[Sender, Message]{
+		Component:    "sms",
+		TargetNoun:   "sender",
+		FallbackMsg:  "sms sent by a fallback sender",
+		RecoveredMsg: "sms sender recovered",
+		RecoveredKey: "sender",
+		Send:         func(ctx context.Context, s Sender, msg Message) error { return s.Send(ctx, msg) },
+		Stop:         final,
+	})}
 }
 
-// failover 按顺序尝试多个发送方，失败的发送方冷却一段时间后再用。
-type failover struct {
-	senders  []Named
-	cooldown time.Duration
-	logger   *slog.Logger
-
-	mu        sync.Mutex
-	downUntil []time.Time // 每个服务商最近一次失败后的冷却截止时间；零值表示正常
+// failoverSender 适配 failover.Runner 到 Sender 接口。
+type failoverSender struct {
+	r *failover.Runner[Sender, Message]
 }
 
 // Send 依次用各个发送方发送 msg，第一个成功时返回；遇到与发送方无关的错误时停止。
-func (f *failover) Send(ctx context.Context, msg Message) error {
-	var errs []error
-	var failed []string
-	for _, i := range f.order() {
-		s := f.senders[i]
-		err := s.Sender.Send(ctx, msg)
-		if err == nil {
-			f.succeeded(ctx, i, failed, errs)
-			return nil
-		}
-		errs = append(errs, errors.Wrapf(err, "sms: %s", s.Name))
-		if final(ctx, err) {
-			break
-		}
-		failed = append(failed, s.Name)
-		f.mu.Lock()
-		f.downUntil[i] = time.Now().Add(f.cooldown)
-		f.mu.Unlock()
-	}
-	return errors.Join(errs...)
+func (f failoverSender) Send(ctx context.Context, msg Message) error {
+	return f.r.Send(ctx, msg)
 }
 
 // final 报告 err 是否与服务商无关、换一家也是同样的结果（或者应当就此停止）。
 func final(ctx context.Context, err error) bool {
 	return errors.Is(err, ErrInvalid) || errors.Is(err, ErrRejected) || errors.Is(err, ErrLimited) || ctx.Err() != nil
-}
-
-// order 返回本次尝试的顺序：按配置的顺序，冷却中的服务商排到最后。
-func (f *failover) order() []int {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	now := time.Now()
-	order := make([]int, 0, len(f.senders))
-	var cooling []int
-	for i := range f.senders {
-		if now.Before(f.downUntil[i]) {
-			cooling = append(cooling, i)
-		} else {
-			order = append(order, i)
-		}
-	}
-	return append(order, cooling...)
-}
-
-// succeeded 记录第 i 个服务商发出了短信：它之前失败过时记录恢复；前面有服务商失败时记录换用。
-func (f *failover) succeeded(ctx context.Context, i int, failed []string, errs []error) {
-	f.mu.Lock()
-	recovered := !f.downUntil[i].IsZero()
-	f.downUntil[i] = time.Time{}
-	f.mu.Unlock()
-	name := f.senders[i].Name
-	if len(failed) > 0 {
-		f.logger.WarnContext(ctx, "sms sent by a fallback sender", "sent_by", name, "failed", failed, "error", errors.Join(errs...))
-	}
-	if recovered {
-		f.logger.InfoContext(ctx, "sms sender recovered", "sender", name)
-	}
 }
