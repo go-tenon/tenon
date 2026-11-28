@@ -195,55 +195,7 @@ func hasManagedBlock(text, begin, end string) bool {
 func SyncDocs(dir, fw string) error {
 	src := filepath.Join(fw, "docs")
 	dst := filepath.Join(dir, filepath.FromSlash(DocsDir))
-	want := map[string]bool{}
-	err := filepath.WalkDir(src, func(p string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		rel, err := filepath.Rel(src, p)
-		if err != nil {
-			return err
-		}
-		want[rel] = true
-		target := filepath.Join(dst, rel)
-		if d.IsDir() {
-			return os.MkdirAll(target, 0o755)
-		}
-		b, err := os.ReadFile(p)
-		if err != nil {
-			return err
-		}
-		if old, err := os.ReadFile(target); err == nil && bytes.Equal(old, b) {
-			return nil
-		}
-		return os.WriteFile(target, b, 0o644)
-	})
-	if err != nil {
-		return fmt.Errorf("agents: sync docs: %w", err)
-	}
-	err = filepath.WalkDir(dst, func(p string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		if p == dst {
-			return nil
-		}
-		rel, err := filepath.Rel(dst, p)
-		if err != nil {
-			return err
-		}
-		if want[rel] {
-			return nil
-		}
-		if err := os.RemoveAll(p); err != nil {
-			return err
-		}
-		if d.IsDir() {
-			return filepath.SkipDir
-		}
-		return nil
-	})
-	if err != nil {
+	if err := project.SyncDir(src, dst, project.SyncOptions{}); err != nil {
 		return fmt.Errorf("agents: sync docs: %w", err)
 	}
 	return nil

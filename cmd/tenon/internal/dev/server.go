@@ -185,10 +185,25 @@ func Generations(cfg *project.Config) [][]string {
 // waitHTTP 等 url 能访问（任何响应都算），最多等 limit。
 func waitHTTP(ctx context.Context, url string, limit time.Duration) {
 	client := &http.Client{Timeout: time.Second}
-	for deadline := time.Now().Add(limit); time.Now().Before(deadline) && ctx.Err() == nil; time.Sleep(100 * time.Millisecond) {
-		if res, err := client.Get(url); err == nil {
+	tick := time.NewTicker(100 * time.Millisecond)
+	defer tick.Stop()
+	deadline := time.Now().Add(limit)
+	for {
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+		if err != nil {
+			return
+		}
+		if res, err := client.Do(req); err == nil {
 			_ = res.Body.Close()
 			return
+		}
+		if !time.Now().Before(deadline) {
+			return
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-tick.C:
 		}
 	}
 }

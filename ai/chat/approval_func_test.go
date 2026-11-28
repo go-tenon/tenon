@@ -2,11 +2,16 @@ package chat_test
 
 import (
 	"context"
+	"errors"
+	"sync"
+	"sync/atomic"
 	"testing"
 
 	"trpc.group/trpc-go/trpc-agent-go/agent"
 	"trpc.group/trpc-go/trpc-agent-go/model"
 	"trpc.group/trpc-go/trpc-agent-go/session/inmemory"
+	"trpc.group/trpc-go/trpc-agent-go/tool"
+	"trpc.group/trpc-go/trpc-agent-go/tool/function"
 
 	"github.com/go-tenon/tenon/ai/chat"
 	"github.com/go-tenon/tenon/ai/chat/chattest"
@@ -75,5 +80,73 @@ func TestRequireApprovalFuncPerConversation(t *testing.T) {
 	}
 	if got := answer(t, run2); got != "自动完成" || len(r2.done) != 1 {
 		t.Fatalf("auto-run got=%q done=%v", got, r2.done)
+	}
+}
+
+func TestApproveConcurrentSingleInstance(t *testing.T) {
+	t.Parallel()
+	entered := make(chan struct{})
+	release := make(chan struct{})
+	var calls atomic.Int32
+	slowTool := function.NewFunctionTool(func(ctx context.Context, a orderArgs) (string, error) {
+		calls.Add(1)
+		close(entered)
+		select {
+		case <-release:
+			return "refunded " + a.OrderID, nil
+		case <-ctx.Done():
+			return "", ctx.Err()
+		}
+	}, function.WithName("refund_order"), function.WithDescription("退款"))
+
+	m := chattest.NewModel(
+		chattest.Reply{Calls: []chattest.Call{{ID: "c1-call", Name: "refund_order", Args: orderArgs{"A1"}}}},
+		chattest.Text("已退款"),
+	)
+	rs := newRuns(t, m, []tool.Tool{slowTool}, chat.RequireApproval(slowTool))
+	ctx := context.Background()
+
+	run1, err := rs.Start(ctx, "u1", "c1", model.NewUserMessage("退款 A1"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	<-run1.Done()
+
+	var okCount atomic.Int32
+	var errCount atomic.Int32
+	var firstRun *chat.Run
+	var mu sync.Mutex
+	var wg sync.WaitGroup
+	wg.Add(2)
+	for range 2 {
+		go func() {
+			defer wg.Done()
+			r, err := rs.Approve(ctx, "u1", "c1", "c1-call")
+			if err != nil {
+				if errors.Is(err, chat.ErrBusy) || errors.Is(err, chat.ErrNotPending) {
+					errCount.Add(1)
+					return
+				}
+				t.Errorf("unexpected error: %v", err)
+				return
+			}
+			okCount.Add(1)
+			mu.Lock()
+			firstRun = r
+			mu.Unlock()
+		}()
+	}
+	<-entered
+	close(release)
+	wg.Wait()
+
+	if okCount.Load() != 1 || errCount.Load() != 1 {
+		t.Fatalf("ok=%d err=%d, want 1 and 1", okCount.Load(), errCount.Load())
+	}
+	if calls.Load() != 1 {
+		t.Fatalf("tool calls=%d, want 1", calls.Load())
+	}
+	if got := answer(t, firstRun); got != "已退款" {
+		t.Fatalf("got=%q, want 已退款", got)
 	}
 }

@@ -44,7 +44,7 @@ type Options struct {
 	Root         string                                                     // 项目的根目录
 	Version      string                                                     // 框架的版本，写进服务的信息
 	Inspect      func() (*agents.Project, error)                            // 读出项目的信息，tenon_app_info 每次调用时运行，项目的变化随即可见
-	DeployRunner func(t deploy.Target) (deploy.Runner, func() error, error) // 创建远端部署 Runner；为空时默认使用 deploy.NewSSHRunner
+	DeployRunner func(t deploy.Target) (deploy.Runner, func() error, error) // 创建远端部署 Runner；为空时默认使用 deploy.NewObserveSSHRunner
 }
 
 // New 读取 Root 中 tenon/docs 的文档，返回登记了开发与只读部署观测工具的 MCP 服务。
@@ -220,13 +220,7 @@ func New(opts Options) (*mcp.Server, error) {
 		if err != nil {
 			return nil, nil, err
 		}
-		lines := in.Lines
-		if lines <= 0 {
-			lines = 100
-		}
-		if lines > 1000 {
-			lines = 1000
-		}
+		lines := clampLogLines(in.Lines)
 		var kept []string
 		for line := range strings.Lines(string(data)) {
 			if in.Contains == "" || strings.Contains(line, in.Contains) {
@@ -258,32 +252,44 @@ func New(opts Options) (*mcp.Server, error) {
 		return nil, topo, nil
 	})
 
+	withDeployTarget := func(dir, targetsDir, targetName string, fn func(deploy.Target) (*mcp.CallToolResult, any, error)) (*mcp.CallToolResult, any, error) {
+		loadOpts, err := resolveDeployOpts(dir, targetsDir)
+		if err != nil {
+			return nil, nil, err
+		}
+		target, err := deploy.Load(loadOpts, targetName)
+		if err != nil {
+			return nil, nil, err
+		}
+		return fn(target)
+	}
+
+	withTargetRunner := func(dir, targetsDir, targetName string, fn func(deploy.Target, deploy.Runner) (*mcp.CallToolResult, any, error)) (*mcp.CallToolResult, any, error) {
+		return withDeployTarget(dir, targetsDir, targetName, func(target deploy.Target) (*mcp.CallToolResult, any, error) {
+			r, closeFn, err := newRunner(target)
+			if err != nil {
+				return nil, nil, err
+			}
+			if closeFn != nil {
+				defer func() { _ = closeFn() }()
+			}
+			return fn(target, r)
+		})
+	}
+
 	mcp.AddTool(srv, &mcp.Tool{
 		Name:        "tenon_deploy_status",
 		Title:       "线上部署状态",
 		Description: "通过 SSH 并发查询远端目标实例各主机当前的发布版本与 systemd unit 运行状态（ActiveState、SubState、StatusText）。可按 target、role、host 过滤。",
 		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true},
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in deployStatusArgs) (*mcp.CallToolResult, any, error) {
-		loadOpts, err := resolveDeployOpts(in.Dir, in.TargetsDir)
-		if err != nil {
-			return nil, nil, err
-		}
-		target, err := deploy.Load(loadOpts, in.Target)
-		if err != nil {
-			return nil, nil, err
-		}
-		r, closeFn, err := newRunner(target)
-		if err != nil {
-			return nil, nil, err
-		}
-		if closeFn != nil {
-			defer func() { _ = closeFn() }()
-		}
-		report, err := deploy.CollectStatus(ctx, r, target, in.Role, in.Host)
-		if err != nil {
-			return nil, nil, err
-		}
-		return nil, report, nil
+		return withTargetRunner(in.Dir, in.TargetsDir, in.Target, func(target deploy.Target, r deploy.Runner) (*mcp.CallToolResult, any, error) {
+			report, err := deploy.CollectStatus(ctx, r, target, in.Role, in.Host)
+			if err != nil {
+				return nil, nil, err
+			}
+			return nil, report, nil
+		})
 	})
 
 	mcp.AddTool(srv, &mcp.Tool{
@@ -292,39 +298,19 @@ func New(opts Options) (*mcp.Server, error) {
 		Description: "通过 SSH 并发拉取单台或多台线上主机的 journald 日志。支持按 target、role、host、since（如 15m、1h）、contains（如 ERR 或 X-Request-ID）过滤，每台默认返回 100 行（最多 1000 行）。",
 		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true},
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in deployLogsArgs) (*mcp.CallToolResult, any, error) {
-		loadOpts, err := resolveDeployOpts(in.Dir, in.TargetsDir)
-		if err != nil {
-			return nil, nil, err
-		}
-		target, err := deploy.Load(loadOpts, in.Target)
-		if err != nil {
-			return nil, nil, err
-		}
-		r, closeFn, err := newRunner(target)
-		if err != nil {
-			return nil, nil, err
-		}
-		if closeFn != nil {
-			defer func() { _ = closeFn() }()
-		}
-		lines := in.Lines
-		if lines <= 0 {
-			lines = 100
-		}
-		if lines > 1000 {
-			lines = 1000
-		}
-		report, err := deploy.CollectLogs(ctx, r, target, deploy.LogsOptions{
-			Role:     in.Role,
-			Host:     in.Host,
-			Lines:    lines,
-			Since:    in.Since,
-			Contains: in.Contains,
+		return withTargetRunner(in.Dir, in.TargetsDir, in.Target, func(target deploy.Target, r deploy.Runner) (*mcp.CallToolResult, any, error) {
+			report, err := deploy.CollectLogs(ctx, r, target, deploy.LogsOptions{
+				Role:     in.Role,
+				Host:     in.Host,
+				Lines:    clampLogLines(in.Lines),
+				Since:    in.Since,
+				Contains: in.Contains,
+			})
+			if err != nil {
+				return nil, nil, err
+			}
+			return nil, report, nil
 		})
-		if err != nil {
-			return nil, nil, err
-		}
-		return nil, report, nil
 	})
 
 	mcp.AddTool(srv, &mcp.Tool{
@@ -333,21 +319,26 @@ func New(opts Options) (*mcp.Server, error) {
 		Description: "生成某目标实例的只读发布计划（不构建也不修改远端）：列出实例名、目标架构、主迁移节点、各波次（后端优先、入口金丝雀后批量滚动）及各主机将运行的服务部分。执行真实发布前先调用它向用户确认。",
 		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true},
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in deployPlanArgs) (*mcp.CallToolResult, any, error) {
-		loadOpts, err := resolveDeployOpts(in.Dir, in.TargetsDir)
-		if err != nil {
-			return nil, nil, err
-		}
-		target, err := deploy.Load(loadOpts, in.Target)
-		if err != nil {
-			return nil, nil, err
-		}
-		plan, err := deploy.Plan(ctx, target, deploy.ReleaseOptions{Version: in.Version})
-		if err != nil {
-			return nil, nil, err
-		}
-		return nil, plan, nil
+		return withDeployTarget(in.Dir, in.TargetsDir, in.Target, func(target deploy.Target) (*mcp.CallToolResult, any, error) {
+			plan, err := deploy.Plan(ctx, target, deploy.ReleaseOptions{WorkDir: opts.Root, Version: in.Version})
+			if err != nil {
+				return nil, nil, err
+			}
+			return nil, plan, nil
+		})
 	})
 	return srv, nil
+}
+
+// clampLogLines 把日志行数参数规范到 [1, 1000] 区间，非正数时取默认值 100。
+func clampLogLines(lines int) int {
+	if lines <= 0 {
+		return 100
+	}
+	if lines > 1000 {
+		return 1000
+	}
+	return lines
 }
 
 // searchArgs 是 tenon_search_docs 的参数。

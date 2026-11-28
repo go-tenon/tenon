@@ -281,20 +281,22 @@ func (r *Router) Decide(ctx context.Context, req Request) Decision {
 	}
 
 	var (
-		chosenIdx  = -1
-		reasonKind ReasonKind
-		reason     string
-		conf       float64
-		probs      map[string]float64
-		inTokens   int
-		outTokens  int
-		clfModel   string
-		escalated  bool
+		chosenIdx    = -1
+		reasonKind   ReasonKind
+		reason       string
+		conf         float64
+		probs        map[string]float64
+		inTokens     int
+		outTokens    int
+		clfModel     string
+		escalated    bool
+		explicitHint bool
 	)
 
 	// 2. 调用方显式档位提示（请求头覆盖），优先级高于规则与会话粘性。
 	if req.TierHint != "" {
 		if idx, ok := r.tierByKey[req.TierHint]; ok {
+			explicitHint = true
 			chosenIdx, escalated = r.resolveViableIndex(idx, viable)
 			reasonKind = ReasonHint
 			reason = "hint:" + r.tiers[chosenIdx].Key
@@ -344,14 +346,10 @@ func (r *Router) Decide(ctx context.Context, req Request) Decision {
 	if chosenIdx < 0 && r.policy.SessionMode == SessionEscalateOnly && req.SessionTier != "" {
 		if prevIdx, ok := r.tierByKey[req.SessionTier]; ok && slices.Contains(viable, prevIdx) {
 			if _, hasHigher := r.nextHigher(prevIdx, viable); !hasHigher {
-				preferModel := ""
-				if req.SessionModel != "" && r.eligible(req.SessionModel, req) {
-					preferModel = req.SessionModel
-				}
 				tierKey := r.tiers[prevIdx].Key
 				return finish(Decision{
 					Tier:       tierKey,
-					Models:     r.buildChain(tierKey, req, preferModel),
+					Models:     r.buildChain(tierKey, req, r.eligibleSessionModel(req)),
 					ReasonKind: ReasonSticky,
 					Reason:     "sticky_floor:" + tierKey,
 				})
@@ -415,9 +413,10 @@ func (r *Router) Decide(ctx context.Context, req Request) Decision {
 		}
 	}
 
-	// 8. 会话只升不降（escalate_only）：按 Rank 比较，本轮判定低于会话已有档位且原档位仍满足硬约束时保持原档位。
+	// 8. 会话只升不降（escalate_only）：按 Rank 比较，本轮判定低于会话已有档位且原档位仍满足硬约束时保持原档位；
+	// 显式 TierHint 覆盖（含能力不足触发的升档）不受粘性保底限制。
 	preferModel := ""
-	if r.policy.SessionMode == SessionEscalateOnly && req.SessionTier != "" && reasonKind != ReasonHint {
+	if r.policy.SessionMode == SessionEscalateOnly && req.SessionTier != "" && !explicitHint {
 		if prevIdx, ok := r.tierByKey[req.SessionTier]; ok && slices.Contains(viable, prevIdx) {
 			chosenRank, prevRank := r.tiers[chosenIdx].Rank, r.tiers[prevIdx].Rank
 			if chosenRank < prevRank {
@@ -425,15 +424,13 @@ func (r *Router) Decide(ctx context.Context, req Request) Decision {
 				reasonKind = ReasonSticky
 				reason = "sticky_floor:" + r.tiers[chosenIdx].Key
 				escalated = false
-				if req.SessionModel != "" && r.eligible(req.SessionModel, req) {
-					preferModel = req.SessionModel
-				}
+				preferModel = r.eligibleSessionModel(req)
 			} else if chosenRank > prevRank {
 				escalated = true
 				reasonKind = ReasonEscalated
 				reason = fmt.Sprintf("escalate:%s->%s", req.SessionTier, r.tiers[chosenIdx].Key)
-			} else if chosenIdx == prevIdx && req.SessionModel != "" && r.eligible(req.SessionModel, req) {
-				preferModel = req.SessionModel
+			} else if chosenIdx == prevIdx {
+				preferModel = r.eligibleSessionModel(req)
 			}
 		}
 	}
@@ -711,6 +708,14 @@ func (r *Router) fallbackDecision(req Request, cause string) Decision {
 		ReasonKind: ReasonFallback,
 		Reason:     "fallback:" + cause,
 	}
+}
+
+// eligibleSessionModel 返回仍满足 req 硬约束的会话模型 ID，不满足或未设置时返回空串。
+func (r *Router) eligibleSessionModel(req Request) string {
+	if req.SessionModel != "" && r.eligible(req.SessionModel, req) {
+		return req.SessionModel
+	}
+	return ""
 }
 
 // tierOfModel 返回包含 modelID 的第一个档位 Key；未命中时返回空字符串。

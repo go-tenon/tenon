@@ -37,7 +37,32 @@ var builtinClockExempt = map[string]bool{
 // 时间应由 Go 的 time.Now 算出后作为参数传入，这样 testing/synctest 的假时钟对查询同样有效。
 func CheckClock(root string, exempt []string) ([]Finding, error) {
 	var out []Finding
-	err := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
+	err := walkProjectFiles(root, exempt, func(p, rel, name string) error {
+		switch {
+		case strings.HasSuffix(p, ".sql"):
+			if builtinClockExempt[name] {
+				return nil
+			}
+			found, err := scanSQLClock(p, rel)
+			if err != nil {
+				return err
+			}
+			out = append(out, found...)
+		case strings.HasSuffix(p, ".go") && !strings.HasSuffix(p, "_test.go"):
+			found, err := scanGoClock(p, rel)
+			if err != nil {
+				return err
+			}
+			out = append(out, found...)
+		}
+		return nil
+	})
+	return out, errors.Wrap(err, "check clock")
+}
+
+// walkProjectFiles 遍历 root 下的项目源码文件，跳过隐藏目录、前后端资源目录与豁免路径。
+func walkProjectFiles(root string, exempt []string, fn func(p, rel, name string) error) error {
+	return filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
@@ -58,26 +83,18 @@ func CheckClock(root string, exempt []string) ([]Finding, error) {
 		if isExempt(rel, exempt) {
 			return nil
 		}
-		switch {
-		case strings.HasSuffix(p, ".sql"):
-			if builtinClockExempt[d.Name()] {
-				return nil
-			}
-			found, err := scanSQLClock(p, rel)
-			if err != nil {
-				return err
-			}
-			out = append(out, found...)
-		case strings.HasSuffix(p, ".go") && !strings.HasSuffix(p, "_test.go"):
-			found, err := scanGoClock(p, rel)
-			if err != nil {
-				return err
-			}
-			out = append(out, found...)
-		}
-		return nil
+		return fn(p, rel, d.Name())
 	})
-	return out, errors.Wrap(err, "check clock")
+}
+
+// walkProjectGoFiles 遍历 root 下所有非测试的 Go 源文件。
+func walkProjectGoFiles(root string, exempt []string, fn func(p, rel string) error) error {
+	return walkProjectFiles(root, exempt, func(p, rel, _ string) error {
+		if !strings.HasSuffix(p, ".go") || strings.HasSuffix(p, "_test.go") {
+			return nil
+		}
+		return fn(p, rel)
+	})
 }
 
 // isFrontendTree 报告目录 rel 是否属于前端、客户端或框架同步目录（不含 Go 业务代码和迁移）。
@@ -116,14 +133,7 @@ func scanGoClock(p, rel string) ([]Finding, error) {
 	if err != nil {
 		return nil, err
 	}
-	ignored := map[int]bool{}
-	for _, cg := range f.Comments {
-		for _, c := range cg.List {
-			if strings.Contains(c.Text, IgnoreClock) {
-				ignored[fset.Position(c.Pos()).Line] = true
-			}
-		}
-	}
+	ignored := ignoredLines(fset, f, IgnoreClock)
 	var out []Finding
 	ast.Inspect(f, func(n ast.Node) bool {
 		if _, ok := n.(*ast.ImportSpec); ok {

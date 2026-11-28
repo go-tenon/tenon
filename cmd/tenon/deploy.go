@@ -95,17 +95,12 @@ func deployCommand() *cobra.Command {
 		return cfg, targets, nil
 	}
 
-	withRunner := func(target deploy.Target, fn func(*deploy.SSHRunner) error) error {
-		r, err := deploy.NewSSHRunner(target)
-		if err != nil {
-			return err
+	withRunner := func(target deploy.Target, observe bool, fn func(*deploy.SSHRunner) error) error {
+		newR := deploy.NewSSHRunner
+		if observe {
+			newR = deploy.NewObserveSSHRunner
 		}
-		defer func() { _ = r.Close() }()
-		return fn(r)
-	}
-
-	withObserveRunner := func(target deploy.Target, fn func(*deploy.SSHRunner) error) error {
-		r, err := deploy.NewObserveSSHRunner(target)
+		r, err := newR(target)
 		if err != nil {
 			return err
 		}
@@ -133,7 +128,9 @@ func deployCommand() *cobra.Command {
 			var buildFn func(context.Context, string, string, deploy.GitBuildInfo) error
 			if binary == "" && tag == "" && !dryRun {
 				if cfg == nil {
-					if _, loadErr := project.Load("."); loadErr != nil {
+					var loadErr error
+					cfg, loadErr = project.Load(".")
+					if loadErr != nil {
 						return fmt.Errorf("deploy: local build requires a Tenon project (pass --tag or --binary to deploy outside source repo): %w", loadErr)
 					}
 				}
@@ -237,7 +234,7 @@ func deployCommand() *cobra.Command {
 			if cfg != nil && slices.ContainsFunc(cfg.Frontends, func(f project.Frontend) bool { return f.SSR }) {
 				hasSSR = true
 			}
-			return withRunner(target, func(r *deploy.SSHRunner) error {
+			return withRunner(target, false, func(r *deploy.SSHRunner) error {
 				report, err := deploy.Setup(cmd.Context(), r, target, deploy.SetupOptions{
 					Role:   setupRole,
 					Host:   setupHost,
@@ -268,7 +265,7 @@ func deployCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return withObserveRunner(target, func(r *deploy.SSHRunner) error {
+			return withRunner(target, true, func(r *deploy.SSHRunner) error {
 				report, err := deploy.ListReleases(cmd.Context(), r, target)
 				if err != nil {
 					return err
@@ -296,7 +293,7 @@ func deployCommand() *cobra.Command {
 			if len(args) == 1 {
 				ref = args[0]
 			}
-			return withRunner(target, func(r *deploy.SSHRunner) error {
+			return withRunner(target, false, func(r *deploy.SSHRunner) error {
 				report, err := deploy.Rollback(cmd.Context(), r, target, ref, textOut(cmd), cmd.ErrOrStderr())
 				if err != nil {
 					return err
@@ -320,7 +317,7 @@ func deployCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return withObserveRunner(target, func(r *deploy.SSHRunner) error {
+			return withRunner(target, true, func(r *deploy.SSHRunner) error {
 				report, err := deploy.CollectStatus(cmd.Context(), r, target, statusRole, statusHost)
 				if err != nil {
 					return err
@@ -350,7 +347,7 @@ func deployCommand() *cobra.Command {
 			if format == "json" && logsOpts.Follow {
 				return fmt.Errorf("--format json cannot be combined with --follow")
 			}
-			return withObserveRunner(target, func(r *deploy.SSHRunner) error {
+			return withRunner(target, true, func(r *deploy.SSHRunner) error {
 				if format == "json" {
 					report, err := deploy.CollectLogs(cmd.Context(), r, target, logsOpts)
 					if err != nil {
@@ -380,7 +377,7 @@ func deployCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return withRunner(target, func(r *deploy.SSHRunner) error {
+			return withRunner(target, false, func(r *deploy.SSHRunner) error {
 				return deploy.RunRemote(cmd.Context(), r, target, runRole, runHost, args, cmd.OutOrStdout(), cmd.ErrOrStderr())
 			})
 		},
@@ -401,7 +398,7 @@ func deployCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return withRunner(target, func(r *deploy.SSHRunner) error {
+			return withRunner(target, false, func(r *deploy.SSHRunner) error {
 				report, err := deploy.EnvPush(cmd.Context(), r, target, args[0], envRole, envHost, envRestart, textOut(cmd), cmd.ErrOrStderr())
 				if err != nil {
 					return err
@@ -427,7 +424,7 @@ func deployCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return withRunner(target, func(r *deploy.SSHRunner) error {
+			return withRunner(target, false, func(r *deploy.SSHRunner) error {
 				return deploy.EnvPull(cmd.Context(), r, target, envPullRole, envPullHost, cmd.OutOrStdout())
 			})
 		},
@@ -456,7 +453,7 @@ func deployCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return withRunner(target, func(r *deploy.SSHRunner) error {
+			return withRunner(target, false, func(r *deploy.SSHRunner) error {
 				report, err := deploy.Maintenance(cmd.Context(), r, target, maintRole, maintHost, on, textOut(cmd))
 				if err != nil {
 					return err

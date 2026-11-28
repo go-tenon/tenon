@@ -188,55 +188,10 @@ func isTest(name string) bool {
 // syncPackage 让包目录 dst 与框架中的 src 一致：内容不同或缺少的文件才写入，src 中没有的文件和目录删除；
 // 跳过 project.SkipDir 中的目录和测试文件（isTest），保留 dst 的 node_modules（Bun 链接的依赖）。
 func syncPackage(src, dst string) error {
-	want := map[string]bool{} // dst 中应有的文件和目录，相对于包目录
-	err := filepath.WalkDir(src, func(path string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		if d.IsDir() && path != src && project.SkipDir(d.Name()) {
-			return filepath.SkipDir
-		}
-		if !d.IsDir() && isTest(d.Name()) {
-			return nil
-		}
-		rel, _ := filepath.Rel(src, path)
-		want[rel] = true
-		target := filepath.Join(dst, rel)
-		if d.IsDir() {
-			return os.MkdirAll(target, 0o755)
-		}
-		b, err := os.ReadFile(path)
-		if err != nil {
-			return err
-		}
-		if old, err := os.ReadFile(target); err == nil && bytes.Equal(old, b) {
-			return nil
-		}
-		return os.WriteFile(target, b, 0o644)
-	})
-	if err != nil {
-		return err
-	}
-	return filepath.WalkDir(dst, func(path string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		rel, _ := filepath.Rel(dst, path)
-		switch {
-		case path == dst:
-			return nil
-		case d.IsDir() && rel == "node_modules":
-			return filepath.SkipDir
-		case want[rel]:
-			return nil
-		}
-		if err := os.RemoveAll(path); err != nil {
-			return err
-		}
-		if d.IsDir() {
-			return filepath.SkipDir
-		}
-		return nil
+	return project.SyncDir(src, dst, project.SyncOptions{
+		SkipDir:        project.SkipDir,
+		SkipFile:       isTest,
+		PreserveDstDir: func(rel string) bool { return rel == "node_modules" },
 	})
 }
 

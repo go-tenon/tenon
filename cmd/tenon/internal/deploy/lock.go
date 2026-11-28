@@ -20,13 +20,14 @@ func lockPath(t Target) string {
 func acquireLock(ctx context.Context, r Runner, t Target, host Host, holder string) (func(), error) {
 	lp := lockPath(t)
 	script := fmt.Sprintf(`set -e
-sudo sh -c 'exec 9>"$1"
+sudo sh -c 'exec 9<>"$1"
 if ! flock -n 9; then
   holder=$(cat "$1" 2>/dev/null || true)
   echo "another deploy is in progress ($holder)" >&2
   exit 1
 fi
-printf "%%s\n" "$2" >&9
+: > "$1"
+printf "%%s\n" "$2" > "$1"
 echo LOCKED
 read _ || true' _ %s %s`, shellQuote(lp), shellQuote(holder))
 
@@ -67,26 +68,12 @@ read _ || true' _ %s %s`, shellQuote(lp), shellQuote(holder))
 			_ = inW.Close()
 			cancel()
 			<-done
-			msg := strings.TrimSpace(errBuf.String())
-			if msg != "" {
-				return nil, fmt.Errorf("[%s] 获取发布锁失败: %s", host.Addr, msg)
-			}
-			if runErr != nil {
-				return nil, fmt.Errorf("[%s] 获取发布锁失败: %w", host.Addr, runErr)
-			}
-			return nil, fmt.Errorf("[%s] 获取发布锁失败: unexpected EOF", host.Addr)
+			return nil, lockError(host, &errBuf, runErr, "unexpected EOF")
 		}
 	case <-done:
 		_ = inW.Close()
 		cancel()
-		msg := strings.TrimSpace(errBuf.String())
-		if msg != "" {
-			return nil, fmt.Errorf("[%s] 获取发布锁失败: %s", host.Addr, msg)
-		}
-		if runErr != nil {
-			return nil, fmt.Errorf("[%s] 获取发布锁失败: %w", host.Addr, runErr)
-		}
-		return nil, fmt.Errorf("[%s] 获取发布锁失败: lock process exited early", host.Addr)
+		return nil, lockError(host, &errBuf, runErr, "lock process exited early")
 	}
 
 	release := func() {
@@ -96,4 +83,15 @@ read _ || true' _ %s %s`, shellQuote(lp), shellQuote(holder))
 		<-done
 	}
 	return release, nil
+}
+
+// lockError 从远端错误输出或进程退出错误构造获取发布锁失败的错误信息。
+func lockError(host Host, errBuf *bytes.Buffer, runErr error, fallback string) error {
+	if msg := strings.TrimSpace(errBuf.String()); msg != "" {
+		return fmt.Errorf("[%s] 获取发布锁失败: %s", host.Addr, msg)
+	}
+	if runErr != nil {
+		return fmt.Errorf("[%s] 获取发布锁失败: %w", host.Addr, runErr)
+	}
+	return fmt.Errorf("[%s] 获取发布锁失败: %s", host.Addr, fallback)
 }

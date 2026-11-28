@@ -99,35 +99,21 @@ func (rs *Runs) Notify(ctx context.Context, userID, sessionID string) (*Run, err
 // notifyLocal 在本实例上回应应用已写入存储的新消息：对话空闲时开始新的运行，正在运行时交给它下一轮读取。
 func (rs *Runs) notifyLocal(ctx context.Context, userID, sessionID string) (*Run, error) {
 	key := rs.key(userID, sessionID)
-	for {
-		if rs.hasApproval() {
-			_, pending, err := rs.pending(ctx, key)
-			if err != nil {
-				return nil, err
+	return rs.retryBusy(ctx, userID, sessionID,
+		func() (*Run, error) {
+			if rs.hasApproval() {
+				_, pending, err := rs.pending(ctx, key)
+				if err != nil {
+					return nil, err
+				}
+				if len(pending) > 0 {
+					return nil, ErrAwaitingApproval.New()
+				}
 			}
-			if len(pending) > 0 {
-				return nil, ErrAwaitingApproval.New()
-			}
-		}
-		r, err := rs.start(ctx, key, nil, nil, nil)
-		if !errors.Is(err, ErrBusy) {
-			return r, err
-		}
-		r, err = rs.Get(ctx, userID, sessionID)
-		if err != nil {
-			return nil, err
-		}
-		if r != nil {
-			err := r.notify(ctx)
-			if err == nil {
-				return r, nil
-			}
-			if !errors.Is(err, ErrFinished) {
-				return nil, err
-			}
-		}
-		// 运行恰好结束：重新开始。
-	}
+			return rs.start(ctx, key, nil, nil, nil)
+		},
+		func(r *Run) error { return r.notify(ctx) },
+	)
 }
 
 // notify 记下对话有新的消息，这次运行结束后再运行一轮。运行已经结束时返回 ErrFinished。

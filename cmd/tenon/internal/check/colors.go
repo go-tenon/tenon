@@ -2,9 +2,6 @@ package check
 
 import (
 	"fmt"
-	"io/fs"
-	"os"
-	"path/filepath"
 	"regexp"
 	"strings"
 
@@ -26,63 +23,17 @@ var hexColor = regexp.MustCompile(`(?:^|[^a-zA-Z0-9_/:.?&=-])#([0-9a-fA-F]{8}|[0
 // 颜色应从 Mantine 主题色板或 --tn-* CSS 变量中取，随品牌色和暗色模式变化。
 // 生成的文件（*.gen.*）和测试（*.test.*）不检查。
 func CheckColors(root string, cfg *project.Config, exempt []string) ([]Finding, error) {
-	var out []Finding
-	for _, f := range cfg.Frontends {
-		found, err := ScanColors(filepath.Join(root, f.Dir, "src"))
-		if err != nil {
-			return nil, err
-		}
-		for _, x := range found {
-			rel, err := filepath.Rel(root, filepath.Join(root, f.Dir, "src", x.File))
-			if err != nil {
-				return nil, err
-			}
-			x.File = filepath.ToSlash(rel)
-			if isExempt(x.File, exempt) {
-				continue
-			}
-			out = append(out, x)
-		}
-	}
-	return out, nil
+	return checkFrontends(root, cfg, exempt, ScanColors)
 }
 
 // ScanColors 检查目录 dir 中的 .ts、.tsx、.css 文件（规则同 CheckColors），返回的 File 相对于 dir。目录不存在时返回空。
 func ScanColors(dir string) ([]Finding, error) {
-	var out []Finding
-	err := filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
-		if errors.Is(err, fs.ErrNotExist) && p == dir {
-			return filepath.SkipDir
-		}
-		if err != nil {
-			return err
-		}
-		if d.IsDir() {
-			if d.Name() == "node_modules" {
-				return filepath.SkipDir
-			}
-			return nil
-		}
-		name := d.Name()
-		isCSS := strings.HasSuffix(name, ".css")
-		isTS := strings.HasSuffix(name, ".ts") || strings.HasSuffix(name, ".tsx")
-		if (!isCSS && !isTS) || strings.Contains(name, ".gen.") || strings.Contains(name, ".test.") {
-			return nil
-		}
-		data, err := os.ReadFile(p)
-		if err != nil {
-			return err
-		}
-		rel, err := filepath.Rel(dir, p)
-		if err != nil {
-			return err
-		}
-		for _, x := range scanColorSource(string(data), !isCSS) {
-			x.File = filepath.ToSlash(rel)
-			out = append(out, x)
-		}
-		return nil
-	})
+	out, err := walkFrontendSrc(dir,
+		func(name string) bool {
+			return strings.HasSuffix(name, ".css") || strings.HasSuffix(name, ".ts") || strings.HasSuffix(name, ".tsx")
+		},
+		func(name, src string) []Finding { return scanColorSource(src, !strings.HasSuffix(name, ".css")) },
+	)
 	return out, errors.Wrap(err, "check colors")
 }
 

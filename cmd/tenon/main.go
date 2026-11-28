@@ -80,7 +80,7 @@ func initCommand() *cobra.Command {
 				}
 			}
 			if len(languages) > 0 {
-				if err := validateLanguages(languages); err != nil {
+				if err := project.ValidateLanguages("--languages", languages); err != nil {
 					return err
 				}
 				opts.Languages = languages
@@ -158,29 +158,10 @@ func initCommand() *cobra.Command {
 	return cmd
 }
 
-// validateLanguages 检查语言列表中的每一项都是合法且不重复的 BCP-47 标签。
-func validateLanguages(langs []string) error {
-	seen := map[string]bool{}
-	for _, lang := range langs {
-		if lang == "" {
-			return fmt.Errorf("--languages contains an empty entry")
-		}
-		if _, err := language.Parse(lang); err != nil {
-			return fmt.Errorf("--languages %q is not a valid language tag: %w", lang, err)
-		}
-		low := strings.ToLower(lang)
-		if seen[low] {
-			return fmt.Errorf("--languages contains duplicate %q", lang)
-		}
-		seen[low] = true
-	}
-	return nil
-}
-
 // writeInitConfig 把非默认的初始化配置（AI 编程助手、语言列表）写进项目 dir 的 tenon.json。
 func writeInitConfig(dir string, customTargets bool, targets []string, customLangs bool, langs []string) error {
 	cfg := project.Config{
-		Schema: "https://raw.githubusercontent.com/go-tenon/tenon/main/cmd/tenon/schema.json",
+		Schema: project.SchemaURL,
 	}
 	if customTargets {
 		cfg.Agents = &project.Agents{Targets: targets}
@@ -359,9 +340,6 @@ func addFrontendCommand() *cobra.Command {
 				if err := run(cmd, path.Join(project.AppsDir, name), "bun", "x", "tenon-start", "routes"); err != nil {
 					return err
 				}
-			}
-			if cfg, err = project.Load("."); err != nil {
-				return err
 			}
 			if err := agents.Sync(".", cfg, cmd.OutOrStdout()); err != nil {
 				return err
@@ -605,7 +583,7 @@ func setProjectLanguages(dir string, langs []string) error {
 	} else if !os.IsNotExist(err) {
 		return err
 	} else {
-		doc["$schema"] = "https://raw.githubusercontent.com/go-tenon/tenon/main/cmd/tenon/schema.json"
+		doc["$schema"] = project.SchemaURL
 	}
 	doc["languages"] = langs
 	out, err := json.MarshalIndent(doc, "", "  ")

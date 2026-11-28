@@ -460,11 +460,21 @@ func goSource(path string) bool {
 // 返回的函数按目录内非测试 .go 文件的元数据缓存扫描结果，目录中 Go 源码未变化时不重复读取文件内容。
 func goInputs() func(path string) bool {
 	type dirCache struct {
-		sig   string
-		embed bool
+		dirMod time.Time
+		sig    string
+		embed  bool
 	}
 	embeds := map[string]dirCache{}
 	hasEmbed := func(dir string) bool {
+		info, err := os.Stat(dir)
+		if err != nil {
+			return false
+		}
+		dirMod := info.ModTime()
+		if c, ok := embeds[dir]; ok && c.sig == "" && c.dirMod.Equal(dirMod) {
+			// 无非测试 .go 文件且目录未发生文件增删改名，直接命中缓存而跳过 ReadDir。
+			return false
+		}
 		entries, err := os.ReadDir(dir)
 		if err != nil {
 			return false
@@ -476,12 +486,12 @@ func goInputs() func(path string) bool {
 				continue
 			}
 			goFiles = append(goFiles, e.Name())
-			if info, err := e.Info(); err == nil {
-				fmt.Fprintf(&sig, "%s:%d:%d;", e.Name(), info.Size(), info.ModTime().UnixNano())
+			if fi, err := e.Info(); err == nil {
+				fmt.Fprintf(&sig, "%s:%d:%d;", e.Name(), fi.Size(), fi.ModTime().UnixNano())
 			}
 		}
 		s := sig.String()
-		if c, ok := embeds[dir]; ok && c.sig == s {
+		if c, ok := embeds[dir]; ok && c.sig == s && s != "" {
 			return c.embed
 		}
 		found := false
@@ -491,7 +501,7 @@ func goInputs() func(path string) bool {
 				break
 			}
 		}
-		embeds[dir] = dirCache{sig: s, embed: found}
+		embeds[dir] = dirCache{dirMod: dirMod, sig: s, embed: found}
 		return found
 	}
 	return func(path string) bool { return goSource(path) || hasEmbed(filepath.Dir(path)) }

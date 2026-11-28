@@ -53,13 +53,18 @@ func ListReleases(ctx context.Context, r Runner, t Target) (*ReleasesReport, err
 	}, nil
 }
 
+// formatTargetHeader 输出目标与实例标题行。
+func formatTargetHeader(out io.Writer, target, instance, app string) {
+	if instance != "" && instance != app {
+		fmt.Fprintf(out, "目标: %s (实例: %s, 产物: %s)\n", target, instance, app)
+		return
+	}
+	fmt.Fprintf(out, "目标: %s (实例: %s)\n", target, app)
+}
+
 // FormatReleases 将发布历史列表格式化为对齐的表格输出到 out。
 func FormatReleases(out io.Writer, report *ReleasesReport) {
-	if report.Instance != "" && report.Instance != report.App {
-		fmt.Fprintf(out, "目标: %s (实例: %s, 产物: %s)\n", report.Target, report.Instance, report.App)
-	} else {
-		fmt.Fprintf(out, "目标: %s (实例: %s)\n", report.Target, report.App)
-	}
+	formatTargetHeader(out, report.Target, report.Instance, report.App)
 	tw := tabwriter.NewWriter(out, 0, 2, 2, ' ', 0)
 	fmt.Fprintln(tw, "CUR\tRELEASE\tVERSION\tKIND\tBIN\tCONFIG\tDEPLOYED AT\tBY")
 	for _, m := range report.Releases {
@@ -386,11 +391,7 @@ func parseHostStatus(h Host, unit, raw string) HostStatus {
 
 // FormatStatus 将集群状态格式化为对齐的表格输出到 out（每台主机一行）。
 func FormatStatus(out io.Writer, report *StatusReport) {
-	if report.Instance != "" && report.Instance != report.App {
-		fmt.Fprintf(out, "目标: %s (实例: %s, 产物: %s)\n", report.Target, report.Instance, report.App)
-	} else {
-		fmt.Fprintf(out, "目标: %s (实例: %s)\n", report.Target, report.App)
-	}
+	formatTargetHeader(out, report.Target, report.Instance, report.App)
 	tw := tabwriter.NewWriter(out, 0, 2, 2, ' ', 0)
 	fmt.Fprintln(tw, "HOST\tROLE\tRELEASE\tVERSION\tCONFIG\tUNIT\tSTATE\tSTATUS")
 	for _, h := range report.Hosts {
@@ -518,6 +519,7 @@ func Logs(ctx context.Context, r Runner, t Target, opts LogsOptions, out, errOut
 	cmd := buildJournalCmd(t, opts, opts.Follow)
 	multi := len(hosts) > 1
 	var mu sync.Mutex
+	syncErrOut := &syncWriter{mu: &mu, w: errOut}
 	g, gctx := errgroup.WithContext(ctx)
 	for _, h := range hosts {
 		g.Go(func() error {
@@ -526,7 +528,7 @@ func Logs(ctx context.Context, r Runner, t Target, opts LogsOptions, out, errOut
 				prefix = "[" + h.Addr + "] "
 			}
 			pw := &prefixLineWriter{out: out, mu: &mu, prefix: prefix, contains: opts.Contains}
-			err := r.Run(gctx, h, cmd, nil, pw, errOut)
+			err := r.Run(gctx, h, cmd, nil, pw, syncErrOut)
 			pw.flush()
 			return err
 		})

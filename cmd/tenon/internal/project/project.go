@@ -408,19 +408,8 @@ func (c *Config) check() error {
 		if len(c.Languages) == 0 {
 			return fmt.Errorf("%s: languages must not be empty", File)
 		}
-		seen := map[string]bool{}
-		for _, lang := range c.Languages {
-			if lang == "" {
-				return fmt.Errorf("%s: languages contains empty entry", File)
-			}
-			if _, err := language.Parse(lang); err != nil {
-				return fmt.Errorf("%s: languages %q is not a valid language tag: %w", File, lang, err)
-			}
-			low := strings.ToLower(lang)
-			if seen[low] {
-				return fmt.Errorf("%s: languages contains duplicate %q", File, lang)
-			}
-			seen[low] = true
+		if err := ValidateLanguages(File, c.Languages); err != nil {
+			return err
 		}
 	}
 	if c.Check != nil {
@@ -442,6 +431,96 @@ func (c *Config) check() error {
 		}
 	}
 	return nil
+}
+
+// SchemaURL 是项目配置文件 tenon.json 引用的 JSON Schema 地址。
+const SchemaURL = "https://raw.githubusercontent.com/go-tenon/tenon/main/cmd/tenon/schema.json"
+
+// ValidateLanguages 检查语言列表中的每一项均为合法且忽略大小写不重复的 BCP-47 标签。
+func ValidateLanguages(field string, langs []string) error {
+	seen := map[string]bool{}
+	for _, lang := range langs {
+		if lang == "" {
+			return fmt.Errorf("%s: languages contains empty entry", field)
+		}
+		if _, err := language.Parse(lang); err != nil {
+			return fmt.Errorf("%s: languages %q is not a valid language tag: %w", field, lang, err)
+		}
+		low := strings.ToLower(lang)
+		if seen[low] {
+			return fmt.Errorf("%s: languages contains duplicate %q", field, lang)
+		}
+		seen[low] = true
+	}
+	return nil
+}
+
+// SyncOptions 控制 SyncDir 增量同步目录时的过滤规则。
+type SyncOptions struct {
+	SkipDir        func(name string) bool // 返回真时跳过源目录下的同名子目录（不作用于根目录）
+	SkipFile       func(name string) bool // 返回真时跳过同名源文件，不复制到目标目录
+	PreserveDstDir func(rel string) bool  // 返回真时保留目标目录下对应相对路径的子目录，不执行清理
+}
+
+// SyncDir 将源目录 src 增量同步到目标目录 dst：内容变化或缺少的文件才写入，src 中已删除的文件与目录从 dst 清理。
+func SyncDir(src, dst string, opts SyncOptions) error {
+	want := map[string]bool{}
+	err := filepath.WalkDir(src, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() && p != src && opts.SkipDir != nil && opts.SkipDir(d.Name()) {
+			return filepath.SkipDir
+		}
+		if !d.IsDir() && opts.SkipFile != nil && opts.SkipFile(d.Name()) {
+			return nil
+		}
+		rel, err := filepath.Rel(src, p)
+		if err != nil {
+			return err
+		}
+		want[rel] = true
+		target := filepath.Join(dst, rel)
+		if d.IsDir() {
+			return os.MkdirAll(target, 0o755)
+		}
+		b, err := os.ReadFile(p)
+		if err != nil {
+			return err
+		}
+		if old, err := os.ReadFile(target); err == nil && bytes.Equal(old, b) {
+			return nil
+		}
+		return os.WriteFile(target, b, 0o644)
+	})
+	if err != nil {
+		return err
+	}
+	return filepath.WalkDir(dst, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if p == dst {
+			return nil
+		}
+		rel, err := filepath.Rel(dst, p)
+		if err != nil {
+			return err
+		}
+		if d.IsDir() && opts.PreserveDstDir != nil && opts.PreserveDstDir(rel) {
+			return filepath.SkipDir
+		}
+		if want[rel] {
+			return nil
+		}
+		if err := os.RemoveAll(p); err != nil {
+			return err
+		}
+		if d.IsDir() {
+			return filepath.SkipDir
+		}
+		return nil
+	})
 }
 
 // HasConfigFlag 报告 serve 的参数中是否传了 --config。
