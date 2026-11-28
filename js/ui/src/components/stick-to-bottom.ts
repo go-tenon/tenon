@@ -92,6 +92,20 @@ export function useStickToBottom<T>({
     el?.scrollTo({ top: el.scrollHeight, behavior: "smooth" })
   }, [followSignal])
 
+  // 监听列表内部高度变化（如异步图片加载完成），停留在底部时继续贴底。
+  useEffect(() => {
+    if (!ready || typeof ResizeObserver === "undefined") return
+    const el = scroller.current
+    const target = el?.firstElementChild
+    if (!el || !target) return
+    const observer = new ResizeObserver(() => {
+      if (!initialized.current || !nearBottom.current) return
+      el.scrollTop = el.scrollHeight
+    })
+    observer.observe(target)
+    return () => observer.disconnect()
+  }, [ready])
+
   const onScroll = useCallback(() => {
     const el = scroller.current
     if (!el) return

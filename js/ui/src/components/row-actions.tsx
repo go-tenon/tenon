@@ -12,6 +12,8 @@ export interface RowMenuAction {
   /** 危险操作（删除、停用等）排在分隔线后并以红色显示。 */
   danger?: boolean
   disabled?: boolean
+  /** 当前操作是否处于提交中状态。 */
+  loading?: boolean
   onClick: () => void
 }
 
@@ -23,16 +25,19 @@ export interface RowActionsProps {
   editLabel?: string
   /** 收进“更多”菜单的操作项。 */
   actions?: readonly RowMenuAction[]
+  /** 操作按钮是否处于加载中（如直接点击行内删除或菜单操作）。 */
+  loading?: boolean
   /** 放在编辑按钮之前的附加按钮或链接。 */
   children?: ReactNode
 }
 
 /** 行操作组：编辑图标与“更多”操作菜单。 */
-export function RowActions({ onEdit, editLabel, actions = [], children }: RowActionsProps): ReactNode {
+export function RowActions({ onEdit, editLabel, actions = [], loading, children }: RowActionsProps): ReactNode {
   const t = useText()
   const normal = actions.filter((a) => !a.danger)
   const danger = actions.filter((a) => a.danger)
   const label = editLabel ?? t("tenon.common.edit")
+  const menuLoading = Boolean(loading || actions.some((a) => a.loading))
   return (
     <Group gap={2} justify="flex-end" wrap="nowrap">
       {children}
@@ -46,7 +51,7 @@ export function RowActions({ onEdit, editLabel, actions = [], children }: RowAct
       {actions.length > 0 && (
         <Menu position="bottom-end" width={180} withinPortal>
           <Menu.Target>
-            <ActionIcon aria-label={t("tenon.common.more")}>
+            <ActionIcon aria-label={t("tenon.common.more")} loading={menuLoading}>
               <IconDots size={16} stroke={1.6} />
             </ActionIcon>
           </Menu.Target>

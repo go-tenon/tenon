@@ -15,7 +15,7 @@ export interface FormSectionProps {
 /** 设置页表单中的一组输入项卡片。 */
 export function FormSection({ title, description, actions, children }: FormSectionProps): ReactNode {
   return (
-    <Paper withBorder p="md" radius="md">
+    <Paper withBorder p="md">
       <Stack gap="sm">
         <Group justify="space-between" align="flex-start" gap="sm" wrap="wrap">
           <Box style={{ flex: 1, minWidth: 200 }}>
