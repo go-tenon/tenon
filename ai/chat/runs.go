@@ -268,8 +268,20 @@ func (rs *Runs) key(userID, sessionID string) session.Key {
 // Send 把一条用户消息交给对话：对话没有在运行时开始一次运行，正在运行时插入这次运行（见 Run.Steer）。
 // 返回处理这条消息的运行。对话在等待审批时返回 ErrAwaitingApproval。
 func (rs *Runs) Send(ctx context.Context, userID, sessionID string, msg model.Message, opts ...agent.RunOption) (*Run, error) {
+	return rs.retryBusy(ctx, userID, sessionID,
+		func() (*Run, error) { return rs.Start(ctx, userID, sessionID, msg, opts...) },
+		func(r *Run) error { return r.Steer(ctx, msg) },
+	)
+}
+
+// retryBusy 在遇到 ErrBusy 时尝试转交给活跃运行，若运行恰好结束则在短暂退避后重试直到成功或 ctx 取消。
+func (rs *Runs) retryBusy(ctx context.Context, userID, sessionID string, attempt func() (*Run, error), onBusy func(*Run) error) (*Run, error) {
+	const busyDelay = 5 * time.Millisecond
 	for {
-		r, err := rs.Start(ctx, userID, sessionID, msg, opts...)
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		r, err := attempt()
 		if !errors.Is(err, ErrBusy) {
 			return r, err
 		}
@@ -278,15 +290,20 @@ func (rs *Runs) Send(ctx context.Context, userID, sessionID string, msg model.Me
 			return nil, err
 		}
 		if r != nil {
-			err := r.Steer(ctx, msg)
+			err := onBusy(r)
 			if err == nil {
 				return r, nil
 			}
 			if !errors.Is(err, ErrFinished) {
 				return nil, err
 			}
+		} else {
+			select {
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			case <-time.After(busyDelay):
+			}
 		}
-		// 运行恰好结束：重新开始。
 	}
 }
 
@@ -327,7 +344,7 @@ func (rs *Runs) start(ctx context.Context, key session.Key, msg *model.Message, 
 	if err != nil {
 		return nil, err
 	}
-	return rs.startOwned(ctx, key, own, msg, opts, results)
+	return rs.startOwned(ctx, key, own, msg, opts, results, false)
 }
 
 // own 检查本实例上没有正在运行的对话；多实例时还取得对话的锁，其他实例上正在运行时返回 ErrBusy。
@@ -343,7 +360,7 @@ func (rs *Runs) own(ctx context.Context, key session.Key) (*owner, error) {
 }
 
 // startOwned 与 start 相同，own 是已经取得的对话的锁（单实例时为 nil），出错时释放它。
-func (rs *Runs) startOwned(ctx context.Context, key session.Key, own *owner, msg *model.Message, opts []agent.RunOption, results []Event) (_ *Run, err error) {
+func (rs *Runs) startOwned(ctx context.Context, key session.Key, own *owner, msg *model.Message, opts []agent.RunOption, results []Event, clearAppending bool) (_ *Run, err error) {
 	if own != nil {
 		defer func() {
 			if err != nil {
@@ -357,11 +374,13 @@ func (rs *Runs) startOwned(ctx context.Context, key session.Key, own *owner, msg
 	}
 	rs.mu.Lock()
 	defer rs.mu.Unlock()
+	if clearAppending {
+		delete(rs.appending, key)
+	} else if rs.appending[key] {
+		return nil, ErrBusy.New() // Append 正在写入这个对话
+	}
 	if rs.draining {
 		return nil, ErrShuttingDown.New()
-	}
-	if rs.appending[key] {
-		return nil, ErrBusy.New() // Append 正在写入这个对话
 	}
 	prev, ok := rs.runs[key]
 	if ok && prev.remote == nil && !prev.isFinished() {
@@ -430,10 +449,15 @@ func (rs *Runs) startOwned(ctx context.Context, key session.Key, own *owner, msg
 	return r, nil
 }
 
-// localBusy 报告本实例上是否有这个对话正在进行的运行。
+// localBusy 报告本实例上是否有这个对话正在进行的运行或互斥操作。
 func (rs *Runs) localBusy(key session.Key) bool {
 	rs.mu.Lock()
 	defer rs.mu.Unlock()
+	return rs.localBusyLocked(key)
+}
+
+// localBusyLocked 在已持有 rs.mu 时报告本实例上是否有该对话的活跃运行或独占写入。
+func (rs *Runs) localBusyLocked(key session.Key) bool {
 	r, ok := rs.runs[key]
 	return rs.appending[key] || (ok && r.remote == nil && !r.isFinished())
 }
@@ -530,10 +554,30 @@ func (rs *Runs) rejectLocal(ctx context.Context, userID, sessionID, callID, reas
 
 // resolve 取得对话的锁，用 result 给出待审批调用 callID 的结果，再开始下一次运行。
 func (rs *Runs) resolve(ctx context.Context, key session.Key, callID string, opts []agent.RunOption, result func(ToolCall) string) (*Run, error) {
-	// 先取得对话的锁再执行批准的工具：对话正忙时返回 ErrBusy，工具保持待执行，重试时也只执行一次。
-	own, err := rs.own(ctx, key)
-	if err != nil {
-		return nil, err
+	// 本实例先通过 appending 占用对话，多实例再取得分布式锁，确保工具执行与审批续跑期间同一对话串行化。
+	rs.mu.Lock()
+	if rs.localBusyLocked(key) {
+		rs.mu.Unlock()
+		return nil, ErrBusy.New()
+	}
+	rs.appending[key] = true
+	rs.mu.Unlock()
+	heldLocal := true
+	defer func() {
+		if heldLocal {
+			rs.mu.Lock()
+			delete(rs.appending, key)
+			rs.mu.Unlock()
+		}
+	}()
+
+	var own *owner
+	if rs.cluster != nil {
+		var err error
+		own, err = rs.cluster.acquire(ctx, key)
+		if err != nil {
+			return nil, err
+		}
 	}
 	started := false
 	defer func() {
@@ -583,7 +627,8 @@ func (rs *Runs) resolve(ctx context.Context, key session.Key, callID string, opt
 		}
 	}
 	started = true // startOwned 出错时自己释放锁
-	return rs.startOwned(ctx, key, own, &msg, opts, results)
+	heldLocal = false
+	return rs.startOwned(ctx, key, own, &msg, opts, results, true)
 }
 
 // approvalTool 返回批准后执行的工具：RequireApproval 登记的工具；使用 AgentFor 时，

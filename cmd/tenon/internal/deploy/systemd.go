@@ -112,54 +112,50 @@ WantedBy=multi-user.target
 `, desc, t.Instance, t.Instance, t.ServiceUser, t.Dir, t.EnvFileSpec(), envLines.String(), execStart, stopTimeout, storage)
 }
 
-// syncUnit 在目标主机按需同步 systemd unit 文件，内容变化时写入并执行 daemon-reload，返回是否发生了更新。
-func syncUnit(ctx context.Context, r Runner, t Target, h Host) (bool, error) {
-	unitPath := UnitPath(t.Instance)
-	content := RenderUnit(t, h)
-	script := fmt.Sprintf(`set -e
-umask 077
-tmp=$(mktemp)
-trap 'rm -f "$tmp"' EXIT
-cat > "$tmp"
-if ! sudo cmp -s "$tmp" %s; then
-  sudo install -m 644 -o root -g root "$tmp" %s
-  sudo systemctl daemon-reload
-  echo updated
-fi`, shellQuote(unitPath), shellQuote(unitPath))
+// runRemoteTempScript 将 content 写入远端安全临时文件并执行 body 脚本；action 用于错误信息，例如 "同步"。
+func runRemoteTempScript(ctx context.Context, r Runner, h Host, action, targetPath, content, body string) (string, error) {
+	script := fmt.Sprintf("set -e\numask 077\ntmp=$(mktemp)\ntrap 'rm -f \"$tmp\"' EXIT\ncat > \"$tmp\"\n%s", body)
 	var out, errBuf strings.Builder
 	if err := r.Run(ctx, h, script, strings.NewReader(content), &out, &errBuf); err != nil {
 		msg := strings.TrimSpace(errBuf.String())
 		if msg != "" {
-			return false, fmt.Errorf("[%s] 同步 %s 失败: %w: %s", h.Addr, unitPath, err, msg)
+			return "", fmt.Errorf("[%s] %s %s 失败: %w: %s", h.Addr, action, targetPath, err, msg)
 		}
-		return false, fmt.Errorf("[%s] 同步 %s 失败: %w", h.Addr, unitPath, err)
+		return "", fmt.Errorf("[%s] %s %s 失败: %w", h.Addr, action, targetPath, err)
 	}
-	return strings.TrimSpace(out.String()) == "updated", nil
+	return strings.TrimSpace(out.String()), nil
+}
+
+// syncUnit 在目标主机按需同步 systemd unit 文件，内容变化时写入并执行 daemon-reload，返回是否发生了更新。
+func syncUnit(ctx context.Context, r Runner, t Target, h Host) (bool, error) {
+	unitPath := UnitPath(t.Instance)
+	q := shellQuote(unitPath)
+	body := fmt.Sprintf(`if ! sudo cmp -s "$tmp" %s; then
+  sudo install -m 644 -o root -g root "$tmp" %s
+  sudo systemctl daemon-reload
+  echo updated
+fi`, q, q)
+	out, err := runRemoteTempScript(ctx, r, h, "同步", unitPath, RenderUnit(t, h), body)
+	if err != nil {
+		return false, err
+	}
+	return out == "updated", nil
 }
 
 // syncWrapper 在目标主机按需同步 /usr/local/bin/<instance> 运维包装脚本，内容变化时覆盖安装并返回是否更新。
 func syncWrapper(ctx context.Context, r Runner, t Target, h Host) (bool, error) {
 	wp := WrapperPath(t.Instance)
-	content := RenderWrapper(t)
-	script := fmt.Sprintf(`set -e
-umask 077
-tmp=$(mktemp)
-trap 'rm -f "$tmp"' EXIT
-cat > "$tmp"
-if ! sudo cmp -s "$tmp" %s; then
+	q := shellQuote(wp)
+	body := fmt.Sprintf(`if ! sudo cmp -s "$tmp" %s; then
   sudo install -d -m 755 -o root -g root /usr/local/bin
   sudo install -m 755 -o root -g root "$tmp" %s
   echo updated
-fi`, shellQuote(wp), shellQuote(wp))
-	var out, errBuf strings.Builder
-	if err := r.Run(ctx, h, script, strings.NewReader(content), &out, &errBuf); err != nil {
-		msg := strings.TrimSpace(errBuf.String())
-		if msg != "" {
-			return false, fmt.Errorf("[%s] 同步 %s 失败: %w: %s", h.Addr, wp, err, msg)
-		}
-		return false, fmt.Errorf("[%s] 同步 %s 失败: %w", h.Addr, wp, err)
+fi`, q, q)
+	out, err := runRemoteTempScript(ctx, r, h, "同步", wp, RenderWrapper(t), body)
+	if err != nil {
+		return false, err
 	}
-	return strings.TrimSpace(out.String()) == "updated", nil
+	return out == "updated", nil
 }
 
 // installFromStdinCommand 构造把标准输入写入远端目标文件的命令：经 0600 临时文件中转并自动清理，

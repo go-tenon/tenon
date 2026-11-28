@@ -32,7 +32,7 @@ type errorCode struct {
 //   - 源语言的 locales/<源语言>.yaml 存在时，检查没有内联默认提示的错误码是否都有译文；
 //   - 单语言项目尚未创建服务端翻译文件时返回空。
 func CheckErrors(root string, cfg *project.Config, exempt []string) ([]Finding, error) {
-	locales, err := loadServerLocales(root, cfg)
+	locales, err := loadServerLocales(root)
 	if err != nil {
 		return nil, err
 	}
@@ -90,9 +90,9 @@ func CheckErrors(root string, cfg *project.Config, exempt []string) ([]Finding, 
 	return out, nil
 }
 
-// loadServerLocales 读取项目 locales 目录中的服务端翻译文件（<语言>.yaml 或 .yml，排除前端的 <前端>.<语言>.yaml），
+// loadServerLocales 读取项目 locales 目录中的服务端翻译文件（<语言>.yaml 或 .yml，排除带点前缀的前端翻译文件），
 // 返回文件名（相对于项目根目录）到已定义消息 ID 集合的映射。
-func loadServerLocales(root string, cfg *project.Config) (map[string]map[string]bool, error) {
+func loadServerLocales(root string) (map[string]map[string]bool, error) {
 	dir := filepath.Join(root, dev.LocalesDir)
 	entries, err := os.ReadDir(dir)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -100,10 +100,6 @@ func loadServerLocales(root string, cfg *project.Config) (map[string]map[string]
 	}
 	if err != nil {
 		return nil, errors.Wrap(err, "check errors: read locales")
-	}
-	frontends := map[string]bool{}
-	for _, f := range cfg.Frontends {
-		frontends[f.Name] = true
 	}
 	out := map[string]map[string]bool{}
 	for _, e := range entries {
@@ -116,10 +112,7 @@ func loadServerLocales(root string, cfg *project.Config) (map[string]map[string]
 			continue
 		}
 		stem := strings.TrimSuffix(name, ext)
-		if prefix, _, ok := strings.Cut(stem, "."); ok && frontends[prefix] {
-			continue
-		}
-		// 跳过任何带点前缀的前端翻译文件，例如已删除或未发现的前端 <name>.<lang>.yaml。
+		// 跳过前端翻译文件 <前端>.<语言>.yaml。
 		if strings.Contains(stem, ".") {
 			continue
 		}
@@ -160,27 +153,7 @@ func hasMessage(v any) bool {
 // scanErrorCodes 用 Go AST 扫描项目中所有非测试 .go 文件里的 errorx.Define(..., "<code>") 调用。
 func scanErrorCodes(root string, exempt []string) ([]errorCode, error) {
 	var out []errorCode
-	err := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		rel, err := filepath.Rel(root, p)
-		if err != nil {
-			return err
-		}
-		rel = filepath.ToSlash(rel)
-		if d.IsDir() {
-			if p == root {
-				return nil
-			}
-			if project.SkipDir(d.Name()) || isFrontendTree(rel) || isExempt(rel, exempt) {
-				return filepath.SkipDir
-			}
-			return nil
-		}
-		if !strings.HasSuffix(p, ".go") || strings.HasSuffix(p, "_test.go") || isExempt(rel, exempt) {
-			return nil
-		}
+	err := walkProjectGoFiles(root, exempt, func(p, rel string) error {
 		fset := token.NewFileSet()
 		f, err := parser.ParseFile(fset, p, nil, parser.SkipObjectResolution)
 		if err != nil {
@@ -188,15 +161,7 @@ func scanErrorCodes(root string, exempt []string) ([]errorCode, error) {
 		}
 		ast.Inspect(f, func(n ast.Node) bool {
 			call, ok := n.(*ast.CallExpr)
-			if !ok || (len(call.Args) != 2 && len(call.Args) != 3) {
-				return true
-			}
-			sel, ok := call.Fun.(*ast.SelectorExpr)
-			if !ok || sel.Sel.Name != "Define" {
-				return true
-			}
-			pkg, ok := sel.X.(*ast.Ident)
-			if !ok || pkg.Name != "errorx" {
+			if !ok || (len(call.Args) != 2 && len(call.Args) != 3) || !isPkgCall(call, "errorx", "Define") {
 				return true
 			}
 			lit, ok := call.Args[1].(*ast.BasicLit)

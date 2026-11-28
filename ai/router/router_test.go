@@ -218,6 +218,33 @@ func TestDecideSessionStickyAndEscalateOnly(t *testing.T) {
 	})
 	assert.Equal(t, "strong", d.Tier)
 	assert.Equal(t, router.ReasonRule, d.ReasonKind)
+
+	// SessionEscalateOnly 下经能力升档的显式 TierHint 不得被 sticky_floor 覆盖。
+	pEscHint := router.Policy{
+		Tiers: []router.Tier{
+			{Key: "fast", Rank: 1, Models: []string{"m-text"}},
+			{Key: "balanced", Rank: 2, Models: []string{"m-vision-mid"}},
+			{Key: "strong", Rank: 3, Models: []string{"m-vision-top"}},
+		},
+		SessionMode: router.SessionEscalateOnly,
+	}
+	cEscHint := []router.Candidate{
+		{ID: "m-text"},
+		{ID: "m-vision-mid", Capabilities: []router.Capability{router.CapabilityVision}},
+		{ID: "m-vision-top", Capabilities: []router.Capability{router.CapabilityVision}},
+	}
+	r4, err := router.New(pEscHint, cEscHint, nil)
+	require.NoError(t, err)
+	d = r4.Decide(t.Context(), router.Request{
+		TierHint:     "fast",
+		HasImages:    true,
+		SessionTier:  "strong",
+		SessionModel: "m-vision-top",
+	})
+	assert.Equal(t, "balanced", d.Tier)
+	assert.Equal(t, router.ReasonEscalated, d.ReasonKind)
+	assert.Equal(t, "hint:fast->balanced", d.Reason)
+	assert.True(t, d.Escalated)
 }
 
 func TestDecideEqualRankAndStrictCandidates(t *testing.T) {

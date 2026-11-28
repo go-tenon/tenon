@@ -147,7 +147,6 @@ func (f *Transcriber) Requests() []ai.TranscriptionRequest { return f.s.recorded
 // Embedder 实现 ai.Embedder，由输入内容（文字和媒体的字节）的哈希生成单位长度的向量：相同的内容总是得到相同的向量，
 // 不同的内容几乎正交。Same 可以让两项不同的内容得到相同的向量，例如一段描述和它描述的图片，用来测试以文搜图。
 type Embedder struct {
-	dims  int
 	mu    sync.Mutex
 	alias map[string]string // 内容的键到代替它计算向量的内容的键
 	s     script[ai.EmbedRequest, [][]float32]
@@ -155,7 +154,7 @@ type Embedder struct {
 
 // NewEmbedder 创建生成 dims 维向量的 Embedder。
 func NewEmbedder(dims int) *Embedder {
-	e := &Embedder{dims: dims, alias: map[string]string{}}
+	e := &Embedder{alias: map[string]string{}}
 	e.s = script[ai.EmbedRequest, [][]float32]{name: "embedding", fallback: func(req ai.EmbedRequest) [][]float32 {
 		out := make([][]float32, len(req.Inputs))
 		for i, c := range req.Inputs {

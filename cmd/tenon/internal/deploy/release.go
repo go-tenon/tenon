@@ -55,26 +55,25 @@ type ConfigReleaseOptions struct {
 
 // DeployReport 是 tenon deploy、tenon deploy config 与 tenon_deploy_plan 的结构化结果。
 type DeployReport struct {
-	App            string           `json:"app"`                        // 构建产物名
-	Target         string           `json:"target"`                     // 目标名
-	Instance       string           `json:"instance"`                   // 远端实例名
-	Kind           string           `json:"kind"`                       // full / config
-	ReleaseID      int              `json:"release_id,omitempty"`       // 分配的单调发布序号
-	Version        string           `json:"version"`                    // 构建版本号（如 v1.2.0）
-	Commit         string           `json:"commit,omitempty"`           // Git 短提交号
-	Dirty          bool             `json:"dirty,omitempty"`            // 构建时工作区存在未提交改动
-	BinSHA256      string           `json:"bin_sha256,omitempty"`       // 二进制 SHA-256
-	ConfigSHA256   string           `json:"config_sha256,omitempty"`    // 配置内容确定性 SHA-256
-	Arch           string           `json:"arch,omitempty"`             // 目标架构
-	DryRun         bool             `json:"dry_run"`                    // 是否为预演模式
-	Skipped        bool             `json:"skipped,omitempty"`          // 与线上完全一致时短路跳过
-	UploadedHosts  int              `json:"uploaded_hosts,omitempty"`   // 实际上传了二进制的主机数（命中内容寻址缓存的主机不计入）
-	ConfigFiles    []string         `json:"config_files,omitempty"`     // 按清单叠加加载的配置文件列表
-	MigrateHost    string           `json:"migrate_host"`               // 执行迁移与自检的主节点
-	Migrated       bool             `json:"migrated,omitempty"`         // 是否执行了 migrate up
-	AutoRolledBack bool             `json:"auto_rolled_back,omitempty"` // 波次失败后是否已自动回退已切换节点
-	Waves          []Wave           `json:"waves"`                      // 滚动发布波次
-	Hosts          []HostSwitchInfo `json:"hosts"`                      // 各主机期望角色、parts 与切换结果
+	App           string           `json:"app"`                      // 构建产物名
+	Target        string           `json:"target"`                   // 目标名
+	Instance      string           `json:"instance"`                 // 远端实例名
+	Kind          string           `json:"kind"`                     // full / config
+	ReleaseID     int              `json:"release_id,omitempty"`     // 分配的单调发布序号
+	Version       string           `json:"version"`                  // 构建版本号（如 v1.2.0）
+	Commit        string           `json:"commit,omitempty"`         // Git 短提交号
+	Dirty         bool             `json:"dirty,omitempty"`          // 构建时工作区存在未提交改动
+	BinSHA256     string           `json:"bin_sha256,omitempty"`     // 二进制 SHA-256
+	ConfigSHA256  string           `json:"config_sha256,omitempty"`  // 配置内容确定性 SHA-256
+	Arch          string           `json:"arch,omitempty"`           // 目标架构
+	DryRun        bool             `json:"dry_run"`                  // 是否为预演模式
+	Skipped       bool             `json:"skipped,omitempty"`        // 与线上完全一致时短路跳过
+	UploadedHosts int              `json:"uploaded_hosts,omitempty"` // 实际上传了二进制的主机数（命中内容寻址缓存的主机不计入）
+	ConfigFiles   []string         `json:"config_files,omitempty"`   // 按清单叠加加载的配置文件列表
+	MigrateHost   string           `json:"migrate_host"`             // 执行迁移与自检的主节点
+	Migrated      bool             `json:"migrated,omitempty"`       // 是否执行了 migrate up
+	Waves         []Wave           `json:"waves"`                    // 滚动发布波次
+	Hosts         []HostSwitchInfo `json:"hosts"`                    // 各主机期望角色、parts 与切换结果
 }
 
 // BatchDeployReport 是多目标发布（DeployMany / DeployConfigMany）的结构化结果。
@@ -131,12 +130,54 @@ func Plan(ctx context.Context, t Target, opts ReleaseOptions) (*DeployReport, er
 	}, nil
 }
 
+// preparedConfig 保存预打包好的目标配置归档、内容摘要与是否存在配置标志。
+type preparedConfig struct {
+	archive []byte
+	sum     string
+	has     bool
+}
+
+// resolveConfig 在 pre 非空时直接复用预打包配置，否则现场打包 target 的本地配置。
+func resolveConfig(workDir string, t Target, pre *preparedConfig) ([]byte, string, bool, error) {
+	if pre != nil {
+		return pre.archive, pre.sum, pre.has, nil
+	}
+	return packConfig(workDir, t)
+}
+
+// syncWriter 用互斥锁序列化多协程对同一底层 io.Writer 的并发写入。
+type syncWriter struct {
+	mu *sync.Mutex
+	w  io.Writer
+}
+
+// Write 加锁后写入底层 io.Writer；底层 writer 为 nil 时直接返回。
+func (s *syncWriter) Write(p []byte) (int, error) {
+	if s.w == nil {
+		return len(p), nil
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.w.Write(p)
+}
+
+// newSyncWriters 为可能并发写入标准输出与标准错误的多个协程创建共享同一把锁的安全写入器。
+func newSyncWriters(out, errOut io.Writer) (io.Writer, io.Writer) {
+	var mu sync.Mutex
+	return &syncWriter{mu: &mu, w: out}, &syncWriter{mu: &mu, w: errOut}
+}
+
+// newSyncWriter 创建供多协程并发写入同一输出流的安全写入器。
+func newSyncWriter(w io.Writer) io.Writer {
+	return &syncWriter{mu: &sync.Mutex{}, w: w}
+}
+
 // Deploy 执行单个目标实例的完整零停机发布流水线：
 // Git 工作区校验与架构并发探测 → 本地构建或从 GitHub Release 拉取 → 会话级 flock 加锁 →
 // 内容寻址去重上传（gzip 流式）与 No-op 检测 → 全机并行 config check → 单节点 migrate up → doctor →
 // 按波次切换（自动识别 unit 变更走 restart，其余走 tableflip reload）→ 清理旧 release 与无引用 artifacts。
 func Deploy(ctx context.Context, r Runner, t Target, opts ReleaseOptions, out, errOut io.Writer) (*DeployReport, error) {
-	return deployOne(ctx, r, t, opts, nil, out, errOut)
+	return deployOne(ctx, r, t, opts, nil, nil, out, errOut)
 }
 
 // DeployMany 面向多目标实例执行“一次构建、按序串行发布”：
@@ -187,11 +228,14 @@ func DeployMany(ctx context.Context, targets []Target, newRunner RunnerFactory, 
 		Repo:       gitInfo.Repo,
 	}
 
-	// 1. 先校验全部目标的本地配置文件，缺文件在编译前立即暴露。
-	for _, t := range targets {
-		if _, _, _, err := packConfig(opts.WorkDir, t); err != nil {
+	// 1. 先校验并缓存全部目标的本地配置文件，缺文件在编译前立即暴露。
+	preCfgs := make([]preparedConfig, len(targets))
+	for i, t := range targets {
+		archive, sum, has, err := packConfig(opts.WorkDir, t)
+		if err != nil {
 			return nil, fmt.Errorf("[%s] %w", t.Name, err)
 		}
+		preCfgs[i] = preparedConfig{archive: archive, sum: sum, has: has}
 	}
 
 	// 2. 为各目标建立 SSH 会话并并发探测架构（复用同一会话供后续上传与切换）。
@@ -282,7 +326,7 @@ func DeployMany(ctx context.Context, targets []Target, newRunner RunnerFactory, 
 		if len(targets) > 1 {
 			fmt.Fprintf(out, "\n=== 发布目标 %d/%d: %s ===\n", i+1, len(targets), t.DisplayLabel())
 		}
-		rep, err := deployOne(ctx, runners[i], t, opts, byArch[targetArches[i]], out, errOut)
+		rep, err := deployOne(ctx, runners[i], t, opts, byArch[targetArches[i]], &preCfgs[i], out, errOut)
 		if err != nil {
 			return nil, fmt.Errorf("目标 %s 发布失败: %w", t.Name, err)
 		}
@@ -291,8 +335,8 @@ func DeployMany(ctx context.Context, targets []Target, newRunner RunnerFactory, 
 	return batch, nil
 }
 
-// deployOne 执行单个目标的发布流水线；pre 非空时复用已准备好的二进制与架构探测结果。
-func deployOne(ctx context.Context, r Runner, t Target, opts ReleaseOptions, pre *preparedBinary, out, errOut io.Writer) (*DeployReport, error) {
+// deployOne 执行单个目标的发布流水线；pre 非空时复用已准备好的二进制与架构探测结果，preCfg 非空时复用已打包配置。
+func deployOne(ctx context.Context, r Runner, t Target, opts ReleaseOptions, pre *preparedBinary, preCfg *preparedConfig, out, errOut io.Writer) (*DeployReport, error) {
 	if opts.DryRun {
 		plan, err := Plan(ctx, t, opts)
 		if err != nil {
@@ -309,8 +353,8 @@ func deployOne(ctx context.Context, r Runner, t Target, opts ReleaseOptions, pre
 		now = time.Now
 	}
 
-	// 1. 先打包配置文件并计算确定性哈希，本地缺少配置时在构建之前立即报错。
-	cfgArchive, cfgSum, hasConfig, err := packConfig(opts.WorkDir, t)
+	// 1. 获取本地配置包与确定性哈希，缺少配置文件时在构建之前立即报错。
+	cfgArchive, cfgSum, hasConfig, err := resolveConfig(opts.WorkDir, t, preCfg)
 	if err != nil {
 		return nil, err
 	}
@@ -571,14 +615,16 @@ func DeployConfigMany(ctx context.Context, targets []Target, newRunner RunnerFac
 	if len(targets) == 0 {
 		return nil, fmt.Errorf("deploy: at least one target is required")
 	}
-	for _, t := range targets {
-		_, _, has, err := packConfig(opts.WorkDir, t)
+	preCfgs := make([]preparedConfig, len(targets))
+	for i, t := range targets {
+		archive, sum, has, err := packConfig(opts.WorkDir, t)
 		if err != nil {
 			return nil, fmt.Errorf("[%s] %w", t.Name, err)
 		}
 		if !has {
 			return nil, fmt.Errorf("[%s] deploy: no configuration files found to deploy", t.Name)
 		}
+		preCfgs[i] = preparedConfig{archive: archive, sum: sum, has: has}
 	}
 	batch := &BatchDeployReport{
 		App:     targets[0].App,
@@ -591,7 +637,7 @@ func DeployConfigMany(ctx context.Context, targets []Target, newRunner RunnerFac
 			fmt.Fprintln(out)
 		}
 		if opts.DryRun {
-			rep, err := DeployConfig(ctx, nil, t, opts, out, errOut)
+			rep, err := deployConfigOne(ctx, nil, t, opts, &preCfgs[i], out, errOut)
 			if err != nil {
 				return nil, fmt.Errorf("目标 %s 配置预演失败: %w", t.Name, err)
 			}
@@ -605,7 +651,7 @@ func DeployConfigMany(ctx context.Context, targets []Target, newRunner RunnerFac
 		if err != nil {
 			return nil, fmt.Errorf("[%s] 创建 SSH 会话失败: %w", t.Name, err)
 		}
-		rep, err := DeployConfig(ctx, r, t, opts, out, errOut)
+		rep, err := deployConfigOne(ctx, r, t, opts, &preCfgs[i], out, errOut)
 		if closeFn != nil {
 			_ = closeFn()
 		}
@@ -620,11 +666,16 @@ func DeployConfigMany(ctx context.Context, targets []Target, newRunner RunnerFac
 // DeployConfig 仅同步配置文件到远端并零停机热重载：复用集群当前运行的二进制，不编译、不上传二进制、不执行迁移，
 // 同时生成完整的不可变发布快照以支持随时回滚。
 func DeployConfig(ctx context.Context, r Runner, t Target, opts ConfigReleaseOptions, out, errOut io.Writer) (*DeployReport, error) {
+	return deployConfigOne(ctx, r, t, opts, nil, out, errOut)
+}
+
+// deployConfigOne 执行单个目标的配置热重载发布，preCfg 非空时复用已打包配置。
+func deployConfigOne(ctx context.Context, r Runner, t Target, opts ConfigReleaseOptions, preCfg *preparedConfig, out, errOut io.Writer) (*DeployReport, error) {
 	now := opts.Now
 	if now == nil {
 		now = time.Now
 	}
-	cfgArchive, cfgSum, hasConfig, err := packConfig(opts.WorkDir, t)
+	cfgArchive, cfgSum, hasConfig, err := resolveConfig(opts.WorkDir, t, preCfg)
 	if err != nil {
 		return nil, err
 	}
@@ -940,23 +991,14 @@ func checkAnyRuntimeChanged(ctx context.Context, r Runner, t Target) (bool, erro
 
 // remoteFileDiffers 检查远端文件 targetPath 的内容是否与 want 不同（不存在视为不同）。
 func remoteFileDiffers(ctx context.Context, r Runner, h Host, targetPath, want string) (bool, error) {
-	script := fmt.Sprintf(`set -e
-umask 077
-tmp=$(mktemp)
-trap 'rm -f "$tmp"' EXIT
-cat > "$tmp"
-if ! sudo cmp -s "$tmp" %s; then
+	body := fmt.Sprintf(`if ! sudo cmp -s "$tmp" %s; then
   echo diff
 fi`, shellQuote(targetPath))
-	var out, errBuf strings.Builder
-	if err := r.Run(ctx, h, script, strings.NewReader(want), &out, &errBuf); err != nil {
-		msg := strings.TrimSpace(errBuf.String())
-		if msg != "" {
-			return false, fmt.Errorf("[%s] 比对 %s 失败: %w: %s", h.Addr, targetPath, err, msg)
-		}
-		return false, fmt.Errorf("[%s] 比对 %s 失败: %w", h.Addr, targetPath, err)
+	out, err := runRemoteTempScript(ctx, r, h, "比对", targetPath, want, body)
+	if err != nil {
+		return false, err
 	}
-	return strings.TrimSpace(out.String()) == "diff", nil
+	return out == "diff", nil
 }
 
 // nextReleaseID 读取主节点 releases/ 目录中已有的最大整数发布序号并返回 max+1。
@@ -1113,6 +1155,7 @@ func configCheckAll(ctx context.Context, r Runner, t Target, releaseDir, remoteB
 // rolloutWaves 按波次执行主机切换，波次内按 MaxParallel 控制并发度；任一主机失败立即中止后续波次，
 // 返回已完成切换的主机详情和地址列表（供失败时自动回滚）。
 func rolloutWaves(ctx context.Context, r Runner, t Target, waves []Wave, releaseID int, hasConfig bool, hist HistoryEntry, out, errOut io.Writer) ([]HostSwitchInfo, []string, error) {
+	out, errOut = newSyncWriters(out, errOut)
 	var mu sync.Mutex
 	results := make(map[string]HostSwitchInfo, len(t.Hosts))
 	var switchedAddrs []string
@@ -1499,6 +1542,7 @@ fi`, shellQuote(unit), shellQuote(unit), shellQuote(unit), shellQuote(unit))
 
 // pruneCluster 并行清理全部主机上超出 keep_releases 的历史发布目录，并回收不再被引用的 artifacts 二进制对象。
 func pruneCluster(ctx context.Context, r Runner, t Target, currentID int, errOut io.Writer) {
+	errOut = newSyncWriter(errOut)
 	var g errgroup.Group
 	for _, h := range t.Hosts {
 		g.Go(func() error {
@@ -1568,6 +1612,7 @@ done`, shellQuote(artifactsDir), shellQuote(releasesDir), shellQuote(artifactsDi
 
 // removeReleaseAll 并行清理全部主机上本次未切换成功的发布目录，单机清理失败时输出警告。
 func removeReleaseAll(ctx context.Context, r Runner, t Target, releaseDir string, errOut io.Writer) {
+	errOut = newSyncWriter(errOut)
 	var g errgroup.Group
 	cmd := "sudo rm -rf " + shellQuote(releaseDir)
 	for _, h := range t.Hosts {

@@ -48,24 +48,30 @@ type Options struct {
 	BunVersion   string // package.json 中 packageManager 的 Bun 版本，为空时是 BunVersion
 }
 
-// SourceLanguage 返回项目的源语言（第一项）；为空时返回默认语言 zh-CN。
-func (o Options) SourceLanguage() string {
-	if len(o.Languages) == 0 {
+func sourceLanguage(langs []string) string {
+	if len(langs) == 0 {
 		return defaultLanguage
 	}
-	return o.Languages[0]
+	return langs[0]
 }
 
-// AllLanguages 返回项目支持的全部语言；为空时返回 ["zh-CN"]。
-func (o Options) AllLanguages() []string {
-	if len(o.Languages) == 0 {
+func allLanguages(langs []string) []string {
+	if len(langs) == 0 {
 		return []string{defaultLanguage}
 	}
-	return slices.Clone(o.Languages)
+	return slices.Clone(langs)
 }
 
+func multiLanguage(langs []string) bool { return len(langs) > 1 }
+
+// SourceLanguage 返回项目的源语言（第一项）；为空时返回默认语言 zh-CN。
+func (o Options) SourceLanguage() string { return sourceLanguage(o.Languages) }
+
+// AllLanguages 返回项目支持的全部语言；为空时返回 ["zh-CN"]。
+func (o Options) AllLanguages() []string { return allLanguages(o.Languages) }
+
 // MultiLanguage 报告项目是否启用多语言（两种及以上语言）。
-func (o Options) MultiLanguage() bool { return len(o.Languages) > 1 }
+func (o Options) MultiLanguage() bool { return multiLanguage(o.Languages) }
 
 // Frontend 是前端模板的参数。
 type Frontend struct {
@@ -84,23 +90,13 @@ type Frontend struct {
 }
 
 // SourceLanguage 返回前端使用的源语言。
-func (f Frontend) SourceLanguage() string {
-	if len(f.Languages) == 0 {
-		return defaultLanguage
-	}
-	return f.Languages[0]
-}
+func (f Frontend) SourceLanguage() string { return sourceLanguage(f.Languages) }
 
 // AllLanguages 返回项目支持的全部语言。
-func (f Frontend) AllLanguages() []string {
-	if len(f.Languages) == 0 {
-		return []string{defaultLanguage}
-	}
-	return slices.Clone(f.Languages)
-}
+func (f Frontend) AllLanguages() []string { return allLanguages(f.Languages) }
 
 // MultiLanguage 报告前端是否启用多语言（生成 src/i18n.ts 与 locales/<前端>.<语言>.yaml）。
-func (f Frontend) MultiLanguage() bool { return len(f.Languages) > 1 }
+func (f Frontend) MultiLanguage() bool { return multiLanguage(f.Languages) }
 
 // AuthCalls 是生成的客户端中登录相关接口的方法，写成“分组.方法”，例如 auth.login；客户端中没有这个接口时为空。
 type AuthCalls struct {
@@ -122,15 +118,10 @@ type Client struct {
 }
 
 // AllLanguages 返回项目支持的全部语言。
-func (c Client) AllLanguages() []string {
-	if len(c.Languages) == 0 {
-		return []string{defaultLanguage}
-	}
-	return slices.Clone(c.Languages)
-}
+func (c Client) AllLanguages() []string { return allLanguages(c.Languages) }
 
 // MultiLanguage 报告授权页是否按多语言方式生成。
-func (c Client) MultiLanguage() bool { return len(c.Languages) > 1 }
+func (c Client) MultiLanguage() bool { return multiLanguage(c.Languages) }
 
 // Deploy 是原生二进制多实例部署骨架模板的参数（deploy/app.yaml、deploy/example 与初始目标）。
 type Deploy struct {

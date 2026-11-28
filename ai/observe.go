@@ -1,7 +1,6 @@
 package ai
 
 import (
-	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -175,6 +174,7 @@ type passthroughObserveBody struct {
 	closer io.Closer
 	ctx    context.Context
 	start  time.Time
+	mu     sync.Mutex
 	ev     CallEvent
 	fn     func(context.Context, CallEvent)
 	once   sync.Once
@@ -185,7 +185,9 @@ func (b *passthroughObserveBody) Read(p []byte) (int, error) {
 	n, err := b.r.Read(p)
 	if err != nil {
 		if err != io.EOF {
+			b.mu.Lock()
 			b.ev.Err = err
+			b.mu.Unlock()
 		}
 		b.finish()
 	}
@@ -202,8 +204,11 @@ func (b *passthroughObserveBody) Close() error {
 // finish 记录完整耗时并触发一次观测回调。
 func (b *passthroughObserveBody) finish() {
 	b.once.Do(func() {
-		b.ev.Duration = time.Since(b.start)
-		b.fn(b.ctx, b.ev)
+		b.mu.Lock()
+		ev := b.ev
+		b.mu.Unlock()
+		ev.Duration = time.Since(b.start)
+		b.fn(b.ctx, ev)
 	})
 }
 
@@ -249,6 +254,7 @@ type sseObserveBody struct {
 	rc      io.ReadCloser
 	ctx     context.Context
 	start   time.Time
+	mu      sync.Mutex
 	ev      CallEvent
 	maxBody int
 	fn      func(context.Context, CallEvent)
@@ -261,13 +267,17 @@ type sseObserveBody struct {
 // Read 透传底层 SSE 数据流并解析已完成的行。
 func (s *sseObserveBody) Read(p []byte) (int, error) {
 	n, err := s.rc.Read(p)
-	if n > 0 {
-		s.consume(p[:n])
-	}
-	if err != nil {
-		if err != io.EOF {
+	if n > 0 || (err != nil && err != io.EOF) {
+		s.mu.Lock()
+		if n > 0 {
+			s.consume(p[:n])
+		}
+		if err != nil && err != io.EOF {
 			s.ev.Err = err
 		}
+		s.mu.Unlock()
+	}
+	if err != nil {
 		s.finish()
 	}
 	return n, err
@@ -329,18 +339,19 @@ func (s *sseObserveBody) handleLine(line string) {
 	}
 }
 
-// finish 刷新缓冲区剩余行并向回调报告完整流式调用事件（仅执行一次）。
+// finish 刷新缓冲区剩余尾行并向回调报告完整流式调用事件（仅执行一次）。
 func (s *sseObserveBody) finish() {
 	s.once.Do(func() {
+		s.mu.Lock()
 		if s.pending.Len() > 0 {
-			sc := bufio.NewScanner(&s.pending)
-			for sc.Scan() {
-				s.handleLine(sc.Text())
-			}
+			s.handleLine(s.pending.String())
+			s.pending.Reset()
 		}
-		s.ev.Content = s.content.String()
-		s.ev.Duration = time.Since(s.start)
-		s.fn(s.ctx, s.ev)
+		ev := s.ev
+		ev.Content = s.content.String()
+		s.mu.Unlock()
+		ev.Duration = time.Since(s.start)
+		s.fn(s.ctx, ev)
 	})
 }
 

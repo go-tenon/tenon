@@ -200,7 +200,8 @@ type owner struct {
 
 	closeOnce sync.Once
 	closing   chan struct{}
-	ctlDone   chan struct{}
+	mu        sync.Mutex
+	ctlSub    *broadcast.Subscription
 }
 
 // acquire 取得对话 key 的锁，成为运行所在的实例；对话已在别处运行时返回 ErrBusy。
@@ -213,7 +214,7 @@ func (c *cluster) acquire(ctx context.Context, key session.Key) (*owner, error) 
 		return nil, err
 	}
 	return &owner{c: c, key: key, lk: lk, stop: make(chan struct{}), stopped: make(chan struct{}),
-		closing: make(chan struct{}), ctlDone: make(chan struct{})}, nil
+		closing: make(chan struct{})}, nil
 }
 
 // release 释放对话锁。
@@ -225,17 +226,28 @@ func (o *owner) release() {
 	}
 }
 
+// subscribeControl 为控制主题建立新订阅并在 owner 关闭后直接关闭，避免重连产生多余监视 goroutine。
+func (o *owner) subscribeControl() *broadcast.Subscription {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	select {
+	case <-o.closing:
+		return nil
+	default:
+	}
+	sub := o.c.hub.Subscribe(o.c.ctlTopic(o.key))
+	o.ctlSub = sub
+	return sub
+}
+
 // serve 开始广播 r 的事件、续期锁，并回应控制主题上的请求。
 func (o *owner) serve(r *Run) {
 	o.run = r
 	r.own = o
-	sub := o.c.hub.Subscribe(o.c.ctlTopic(o.key))
-	go func() {
-		<-o.closing // close 之后停止回应控制请求
-		sub.Close()
-	}()
 	go o.publishLoop()
-	go o.control(sub)
+	if sub := o.subscribeControl(); sub != nil {
+		go o.control(sub)
+	}
 }
 
 // publishLoop 定时广播积累的事件和心跳，并续期对话锁，直到运行结束；锁丢失时取消运行。
@@ -302,7 +314,6 @@ func (o *owner) send(m runMsg) {
 
 // control 处理其他实例发来的控制消息（取快照、插话、通知、取消），直到 owner 关闭。
 func (o *owner) control(sub *broadcast.Subscription) {
-	defer close(o.ctlDone)
 	for {
 		for msg := range sub.C() {
 			select {
@@ -343,16 +354,10 @@ func (o *owner) control(sub *broadcast.Subscription) {
 		if errors.Is(sub.Err(), broadcast.ErrClosed) {
 			return // Hub 已关闭
 		}
-		select {
-		case <-o.closing:
+		// 订阅因为跟不上或后端丢消息而结束：重新订阅，请求方会超时重试。
+		sub = o.subscribeControl()
+		if sub == nil {
 			return
-		default:
-			// 订阅因为跟不上或后端丢消息而结束：重新订阅，请求方会超时重试。
-			sub = o.c.hub.Subscribe(o.c.ctlTopic(o.key))
-			go func(s *broadcast.Subscription) {
-				<-o.closing
-				s.Close()
-			}(sub)
 		}
 	}
 }
@@ -385,7 +390,16 @@ func (o *owner) finish() {
 
 // close 停止回应控制请求。运行结束、保留期过后调用。
 func (o *owner) close() {
-	o.closeOnce.Do(func() { close(o.closing) })
+	o.closeOnce.Do(func() {
+		close(o.closing)
+		o.mu.Lock()
+		sub := o.ctlSub
+		o.ctlSub = nil
+		o.mu.Unlock()
+		if sub != nil {
+			sub.Close()
+		}
+	})
 }
 
 // ---------- 其他实例 ----------

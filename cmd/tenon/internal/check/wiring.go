@@ -49,27 +49,7 @@ func CheckWiring(root string, cfg *project.Config, exempt []string) ([]Finding, 
 	var bigBodies []maxBodySite
 	hasBodyLimitOverride := false
 
-	err := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		rel, err := filepath.Rel(root, p)
-		if err != nil {
-			return err
-		}
-		rel = filepath.ToSlash(rel)
-		if d.IsDir() {
-			if p == root {
-				return nil
-			}
-			if project.SkipDir(d.Name()) || isFrontendTree(rel) || isExempt(rel, exempt) {
-				return filepath.SkipDir
-			}
-			return nil
-		}
-		if !strings.HasSuffix(p, ".go") || strings.HasSuffix(p, "_test.go") || isExempt(rel, exempt) {
-			return nil
-		}
+	err := walkProjectGoFiles(root, exempt, func(p, rel string) error {
 		findings, sites, hasOverride, err := scanGoWiring(p, rel)
 		if err != nil {
 			return err

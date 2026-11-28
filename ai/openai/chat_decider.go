@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
+	"slices"
 	"strings"
 
 	"github.com/cockroachdb/errors"
@@ -80,7 +81,7 @@ func (d *ChatDecider) Decide(ctx context.Context, req ai.DecisionRequest) (ai.De
 	if len(resp.Choices) == 0 {
 		return ai.Decision{}, errors.New("ai/openai: chat decide returned no choices")
 	}
-	content := stripJSONFence(resp.Choices[0].Message.Content)
+	content := ai.StripCodeFence(resp.Choices[0].Message.Content)
 	var payload chatDecisionPayload
 	if err := json.Unmarshal([]byte(content), &payload); err != nil {
 		return ai.Decision{}, errors.Wrap(err, "ai/openai: parse chat decision json")
@@ -173,19 +174,6 @@ func chatDecisionUserContent(req ai.DecisionRequest) (any, error) {
 	return parts, nil
 }
 
-// stripJSONFence 去掉模型偶尔附加在 JSON 外层的 Markdown 代码块围栏。
-func stripJSONFence(s string) string {
-	s = strings.TrimSpace(s)
-	if !strings.HasPrefix(s, "```") {
-		return s
-	}
-	if i := strings.IndexByte(s, '\n'); i >= 0 {
-		s = s[i+1:]
-	}
-	s = strings.TrimSuffix(strings.TrimSpace(s), "```")
-	return strings.TrimSpace(s)
-}
-
 // clamp01 把概率与置信度规范到 [0, 1] 区间内。
 func clamp01(v float64) float64 {
 	if math.IsNaN(v) || v < 0 {
@@ -195,6 +183,21 @@ func clamp01(v float64) float64 {
 		return 1
 	}
 	return v
+}
+
+// distributeConfidence 根据选中项索引 chosen 与置信度 conf 合成 n 个选项的概率分布。
+func distributeConfidence(n, chosen int, conf float64) []float64 {
+	probs := make([]float64, n)
+	probs[chosen] = conf
+	if n > 1 {
+		rest := (1 - conf) / float64(n-1)
+		for i := range probs {
+			if i != chosen {
+				probs[i] = rest
+			}
+		}
+	}
+	return probs
 }
 
 // chatDecisionAnswerOf 将对话模型返回的单个答案结构校验并转换为 ai.Answer。
@@ -239,16 +242,7 @@ func chatDecisionAnswerOf(q ai.Question, a chatDecisionAnswer) (ai.Answer, error
 				conf = probs[chosen]
 			}
 		} else if hasConf {
-			probs = make([]float64, len(q.Options))
-			probs[chosen] = conf
-			if len(q.Options) > 1 {
-				rest := (1 - conf) / float64(len(q.Options)-1)
-				for i := range probs {
-					if i != chosen {
-						probs[i] = rest
-					}
-				}
-			}
+			probs = distributeConfidence(len(q.Options), chosen, conf)
 		}
 		return ai.NewAnswer(q, ai.Answer{
 			Choice:        a.Choice,
@@ -268,21 +262,19 @@ func chatDecisionAnswerOf(q ai.Question, a chatDecisionAnswer) (ai.Answer, error
 				probs[i] = clamp01(v)
 			}
 			hasConf = true
+			if a.Confidence == nil {
+				if a.Level != nil && *a.Level >= 0 && *a.Level < n {
+					conf = probs[*a.Level]
+				} else {
+					conf = slices.Max(probs)
+				}
+			}
 		} else if a.Level != nil {
 			if *a.Level < 0 || *a.Level >= n {
 				return ai.Answer{}, errors.Newf("ai/openai: chat decide returned level %d out of range for question %q", *a.Level, q.Name)
 			}
 			if hasConf {
-				probs = make([]float64, n)
-				probs[*a.Level] = conf
-				if n > 1 {
-					rest := (1 - conf) / float64(n-1)
-					for i := range probs {
-						if i != *a.Level {
-							probs[i] = rest
-						}
-					}
-				}
+				probs = distributeConfidence(n, *a.Level, conf)
 			}
 		} else {
 			return ai.Answer{}, errors.Newf("ai/openai: chat decide missing level or probabilities for score question %q", q.Name)

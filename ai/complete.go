@@ -55,14 +55,14 @@ func CompleteJSON[T any](ctx context.Context, c Completer, req CompleteRequest) 
 		return zero, err
 	}
 	var out T
-	if err := json.Unmarshal([]byte(stripCodeFence(text)), &out); err != nil {
+	if err := json.Unmarshal([]byte(StripCodeFence(text)), &out); err != nil {
 		return zero, errors.Wrap(err, "ai: decode json completion")
 	}
 	return out, nil
 }
 
-// stripCodeFence 去掉模型偶尔包在 JSON 外层的 Markdown 代码块围栏。
-func stripCodeFence(s string) string {
+// StripCodeFence 去掉模型偶尔包在 JSON 外层的 Markdown 代码块围栏。
+func StripCodeFence(s string) string {
 	s = strings.TrimSpace(s)
 	if !strings.HasPrefix(s, "```") {
 		return s
