@@ -91,7 +91,6 @@ func (s *Server) token(w http.ResponseWriter, r *http.Request) {
 		}
 		sub = identity.Subject{
 			Type: identity.SubjectType(c.SubjectType), ID: c.SubjectID, Tenant: c.Tenant,
-			Impersonator: identity.Ref{Type: identity.SubjectType(c.ImpersonatorType), ID: c.ImpersonatorID},
 		}
 		tokens := s.tokens.WithDB(tx)
 		if cl, ok := s.clients[c.ClientID]; ok && cl.FirstParty {

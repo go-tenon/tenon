@@ -139,7 +139,6 @@ func (s *Server) issue(ctx context.Context, req *authRequest, sub identity.Subje
 		RedirectURI: req.redirect, CodeChallenge: req.challenge,
 		Scopes: strings.Join(req.scopes, " "), Resource: req.resource,
 		SubjectType: string(sub.Type), SubjectID: sub.ID, Tenant: sub.Tenant,
-		ImpersonatorType: string(sub.Impersonator.Type), ImpersonatorID: sub.Impersonator.ID,
 		CreatedAt: now, ExpiresAt: now.Add(DefaultCodeTTL),
 	}
 	if _, err := s.db.NewInsert().Model(c).Exec(ctx); err != nil {

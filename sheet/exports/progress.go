@@ -37,7 +37,7 @@ type ProgressOptions struct {
 // ProgressSSE 为发起人 owner 返回导出 id 的进度事件流（事件名 progress），先检查权限与存在性，
 // 随后订阅 hub 实时推送每次进度更新直到导出结束。
 func (s *Service) ProgressSSE(ctx context.Context, hub *broadcast.Hub, owner identity.Subject, id uuid.UUID, opts ...ProgressOptions) (*huma.StreamResponse, error) {
-	if _, err := s.Get(ctx, owner, id); err != nil {
+	if _, err := s.Get(database.Primary(ctx), owner, id); err != nil {
 		return nil, err
 	}
 	var format func(context.Context, *Export) Progress
@@ -51,7 +51,7 @@ func (s *Service) ProgressSSE(ctx context.Context, hub *broadcast.Hub, owner ide
 			defer events.Close()
 		}
 		for {
-			exp, err := s.Get(stream.Context(), owner, id)
+			exp, err := s.Get(database.Primary(stream.Context()), owner, id)
 			if err != nil {
 				return err
 			}

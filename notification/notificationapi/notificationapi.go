@@ -4,6 +4,7 @@ package notificationapi
 
 import (
 	"context"
+	"log/slog"
 	"net/http"
 	"strings"
 	"time"
@@ -19,16 +20,18 @@ import (
 	"github.com/go-tenon/tenon/httpx/rest"
 	"github.com/go-tenon/tenon/i18n"
 	"github.com/go-tenon/tenon/identity"
+	"github.com/go-tenon/tenon/logging"
 	"github.com/go-tenon/tenon/notification"
 )
 
-// Topic 返回收件人 r 的未读角标广播主题（仅含字母、数字、冒号、连字符与下划线）。
+// Topic 返回收件人 r 的未读角标广播主题（仅含字母、数字、冒号、连字符与下划线），
+// 平台作用域与名为 platform 的租户使用不同的前缀以防主题冲突。
 func Topic(r notification.Recipient) string {
-	tenant := r.Tenant
-	if tenant == "" {
-		tenant = "platform"
+	scope := "platform"
+	if r.Tenant != "" {
+		scope = "t:" + r.Tenant
 	}
-	return "inbox:" + tenant + ":" + r.Ref.String()
+	return "inbox:" + scope + ":" + r.Ref.String()
 }
 
 // Send 在业务事务 tx 中写入站内通知，并在提交后通过 hub 广播提醒收件人的 SSE 连接刷新未读数。
@@ -149,7 +152,7 @@ func (h *Handlers) List(ctx context.Context, in *ListInput) (*ListOutput, error)
 	if in.Before != "" {
 		id, err := uuid.Parse(in.Before)
 		if err != nil {
-			return nil, errors.Wrap(err, "parse notification cursor")
+			return nil, huma.Error422UnprocessableEntity("invalid notification cursor", err)
 		}
 		before = id
 	}
@@ -190,7 +193,9 @@ func (h *Handlers) Read(ctx context.Context, in *ReadInput) (*struct{}, error) {
 		return nil, err
 	}
 	if h.hub != nil {
-		_ = h.hub.Publish(ctx, Topic(me), nil)
+		if err := h.hub.Publish(ctx, Topic(me), nil); err != nil {
+			slog.WarnContext(ctx, "broadcast notification read badge failed", "error", err, logging.AttrComponent, "notificationapi")
+		}
 	}
 	return nil, nil
 }
@@ -203,7 +208,9 @@ func (h *Handlers) ReadAll(ctx context.Context, _ *struct{}) (*struct{}, error) 
 		return nil, err
 	}
 	if h.hub != nil {
-		_ = h.hub.Publish(ctx, Topic(me), nil)
+		if err := h.hub.Publish(ctx, Topic(me), nil); err != nil {
+			slog.WarnContext(ctx, "broadcast notification read-all badge failed", "error", err, logging.AttrComponent, "notificationapi")
+		}
 	}
 	return nil, nil
 }
@@ -213,19 +220,22 @@ func (h *Handlers) Inbox(ctx context.Context, _ *struct{}) (*huma.StreamResponse
 	sub, _ := identity.FromContext(ctx)
 	me := notification.RecipientOf(sub)
 	return rest.SSE(func(s *httpx.Stream) error {
+		readCtx := database.Primary(s.Context())
 		if h.hub == nil {
-			n, err := notification.UnreadCount(s.Context(), h.db, me)
+			n, err := notification.UnreadCount(readCtx, h.db, me)
 			if err != nil {
 				return err
 			}
-			_ = s.SendJSON(httpx.Event{Name: "badge"}, Badge{Unread: n})
+			if err := s.SendJSON(httpx.Event{Name: "badge"}, Badge{Unread: n}); err != nil {
+				return nil
+			}
 			<-s.Done()
 			return nil
 		}
 		events := h.hub.Subscribe(Topic(me)) // 先订阅再查询，避免漏掉期间的新通知
 		defer events.Close()
 		for {
-			n, err := notification.UnreadCount(s.Context(), h.db, me)
+			n, err := notification.UnreadCount(readCtx, h.db, me)
 			if err != nil {
 				return err
 			}
@@ -253,7 +263,7 @@ func defaultFormat(ctx context.Context, n notification.Notification) (string, st
 		body = ""
 	}
 	href, _ := n.Data["href"].(string)
-	if href != "" && !strings.HasPrefix(href, "/") {
+	if !strings.HasPrefix(href, "/") || strings.HasPrefix(href, "//") || strings.HasPrefix(href, "/\\") {
 		href = ""
 	}
 	return title, body, href

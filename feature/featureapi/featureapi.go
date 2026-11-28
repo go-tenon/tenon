@@ -3,6 +3,7 @@
 package featureapi
 
 import (
+	"cmp"
 	"context"
 	"net/http"
 	"slices"
@@ -144,11 +145,15 @@ type Handlers struct {
 	opts  Options
 }
 
-// NewHandlers 创建功能开关处理器。离线构造路由时 db 与 store 可为 nil。
+// NewHandlers 创建功能开关处理器。离线构造路由时 db 与 store 可为 nil；
+// 启用 RecordActivity 时若提供了 store 但 db 为 nil 则 panic。
 func NewHandlers(db *bun.DB, store *feature.Store, opts ...Options) *Handlers {
 	var o Options
 	if len(opts) > 0 {
 		o = opts[0]
+	}
+	if store != nil && o.RecordActivity && db == nil {
+		panic("featureapi: RecordActivity requires non-nil db")
 	}
 	return &Handlers{db: db, store: store, opts: o}
 }
@@ -163,7 +168,7 @@ func Register(api *rest.API, protect func(*huma.Operation), db *bun.DB, store *f
 		panic("featureapi: nil API or protect")
 	}
 	h := NewHandlers(db, store, opts...)
-	prefix := stringsOrDefault(h.opts.PathPrefix, "/features")
+	prefix := cmp.Or(h.opts.PathPrefix, "/features")
 	tags := h.opts.Tags
 	if len(tags) == 0 {
 		tags = []string{"feature"}
@@ -181,15 +186,13 @@ func Register(api *rest.API, protect func(*huma.Operation), db *bun.DB, store *f
 // ListAll 返回目录中的全部功能开关及其生效配置。
 func (h *Handlers) ListAll(ctx context.Context) ([]FlagDTO, error) {
 	catalog := h.store.Catalog()
-	allSettings := make([][]feature.Setting, len(catalog))
+	grouped, err := h.store.AllSettings(ctx)
+	if err != nil {
+		return nil, err
+	}
 	var tenantIDs []string
-	for i, f := range catalog {
-		s, err := h.store.Settings(ctx, f)
-		if err != nil {
-			return nil, err
-		}
-		allSettings[i] = s
-		for _, item := range s {
+	for _, f := range catalog {
+		for _, item := range grouped[f.Name] {
 			if tid := item.Scope.Tenant(); tid != "" && !slices.Contains(tenantIDs, tid) {
 				tenantIDs = append(tenantIDs, tid)
 			}
@@ -201,7 +204,7 @@ func (h *Handlers) ListAll(ctx context.Context) ([]FlagDTO, error) {
 	}
 	items := make([]FlagDTO, len(catalog))
 	for i, f := range catalog {
-		items[i] = buildFlagDTO(ctx, f, allSettings[i], tenants)
+		items[i] = buildFlagDTO(ctx, f, grouped[f.Name], tenants)
 	}
 	return items, nil
 }
@@ -399,11 +402,4 @@ func buildFlagDTO(ctx context.Context, f feature.Flag, settings []feature.Settin
 		}
 	}
 	return dto
-}
-
-func stringsOrDefault(v, fallback string) string {
-	if v != "" {
-		return v
-	}
-	return fallback
 }

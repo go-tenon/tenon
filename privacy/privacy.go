@@ -25,9 +25,6 @@ var (
 // retryDelay 是 EraseDue 执行失败之后推迟重试的时间。
 var retryDelay = 10 * time.Minute
 
-// clock 返回当前时间，截到 PostgreSQL timestamptz 的精度（微秒），返回的 Erasure 与读回的相同。
-func clock() time.Time { return time.Now().UTC().Truncate(time.Microsecond) }
-
 // maxError 是 last_error 保存的最大字符数。
 const maxError = 1000
 
@@ -135,7 +132,7 @@ func (s *Service) Request(ctx context.Context, tx bun.IDB, ref identity.Ref) (*E
 	if err := s.Check(ctx, ref); err != nil {
 		return nil, err
 	}
-	now := clock()
+	now := database.Now()
 	e, err := newErasure(ref, now, now.Add(s.grace))
 	if err != nil {
 		return nil, err
@@ -198,7 +195,7 @@ func (s *Service) Erase(ctx context.Context, ref identity.Ref) error {
 		return err
 	}
 	return database.RunInTx(ctx, s.db, nil, func(ctx context.Context, tx database.Tx) error {
-		now := clock()
+		now := database.Now()
 		e := new(Erasure)
 		err := tx.NewSelect().Model(e).
 			Where("subject_type = ? AND subject_id = ?", ref.Type, ref.ID).Where("erased_at IS NULL").
@@ -207,8 +204,21 @@ func (s *Service) Erase(ctx context.Context, ref identity.Ref) error {
 			if e, err = newErasure(ref, now, now); err != nil {
 				return err
 			}
-			if _, err := tx.NewInsert().Model(e).Exec(ctx); err != nil {
+			res, err := tx.NewInsert().Model(e).
+				On("CONFLICT (subject_type, subject_id) WHERE erased_at IS NULL DO NOTHING").Exec(ctx)
+			if err != nil {
 				return errors.Wrap(err, "privacy: erase")
+			}
+			n, err := res.RowsAffected()
+			if err != nil {
+				return errors.Wrap(err, "privacy: erase")
+			}
+			if n == 0 {
+				if err := tx.NewSelect().Model(e).
+					Where("subject_type = ? AND subject_id = ?", ref.Type, ref.ID).Where("erased_at IS NULL").
+					For("UPDATE").Scan(ctx); err != nil {
+					return errors.Wrap(err, "privacy: erase")
+				}
 			}
 		} else if err != nil {
 			return errors.Wrap(err, "privacy: erase")
@@ -240,7 +250,7 @@ func (s *Service) EraseDue(ctx context.Context, limit int) (int, error) {
 		var picked bool
 		var failed error
 		err := database.RunInTx(ctx, s.db, nil, func(ctx context.Context, tx database.Tx) error {
-			now := clock()
+			now := database.Now()
 			e := new(Erasure)
 			err := tx.NewSelect().Model(e).Where("subject_type = ?", s.typ).Where("erased_at IS NULL").Where("due_at <= ?", now).
 				OrderExpr("due_at").Limit(1).For("UPDATE SKIP LOCKED").Scan(ctx)

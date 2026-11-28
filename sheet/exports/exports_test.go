@@ -145,7 +145,7 @@ func TestProcess(t *testing.T) {
 	}
 
 	got := e.get(t, exp.ID)
-	name := "articles-export-" + time.Now().Format("20060102") + ".xlsx"
+	name := "articles-export-" + time.Now().UTC().Format("20060102") + ".xlsx"
 	if !got.Finished() || got.Filename != name || got.ExpiresAt == nil || !strings.HasPrefix(got.URL, "/storage/") || got.CompletedAt == nil {
 		t.Fatalf("completed: %+v", got)
 	}

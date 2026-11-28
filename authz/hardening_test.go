@@ -91,6 +91,23 @@ func TestWithDBAndCredentials(t *testing.T) {
 		t.Fatalf("subjects = %+v, want [%v]", rec.subjects, ref)
 	}
 
+	// 传入 *database.Tx 的 Erase 也延迟到提交之后触发主体复查。
+	rec.reset()
+	if err := database.RunInTx(ctx, db, nil, func(ctx context.Context, tx database.Tx) error {
+		if err := store.Erase(ctx, &tx, ref); err != nil {
+			return err
+		}
+		if len(rec.subjects) != 0 {
+			t.Fatalf("expected no recheck before commit, got %+v", rec.subjects)
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if len(rec.subjects) != 1 || rec.subjects[0] != ref {
+		t.Fatalf("subjects after Erase(&tx) = %+v, want [%v]", rec.subjects, ref)
+	}
+
 	// 更新角色触发租户复查。
 	rec.reset()
 	if _, err := store.UpdateRole(ctx, authz.Role{ID: r1.ID, Name: "editor", Permissions: []string{"articles:read", "articles:write"}}, "t1"); err != nil {

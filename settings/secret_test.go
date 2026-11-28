@@ -100,4 +100,24 @@ func TestSecretEncryption(t *testing.T) {
 	if got != empty {
 		t.Fatalf("got %+v, want %+v", got, empty)
 	}
+
+	// 含非空默认密钥字段时，首次直接 Update 写入默认值也必须加密存储且可正常解码。
+	withSecretDefault := settings.New(db, "model_default_secret", secretSettings{
+		Title:   "default",
+		Token:   "default-secret-token",
+		Gateway: secretNested{BaseURL: "https://api.example.com", APIKey: "sk-default"},
+	}, settings.WithCrypt(c))
+	if err := withSecretDefault.Update(ctx, func(s *secretSettings) error {
+		s.Title = "updated"
+		return nil
+	}); err != nil {
+		t.Fatalf("Update with secret default: %v", err)
+	}
+	gotDefault, err := withSecretDefault.Get(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if gotDefault.Title != "updated" || gotDefault.Token != "default-secret-token" || gotDefault.Gateway.APIKey != "sk-default" {
+		t.Fatalf("gotDefault = %+v", gotDefault)
+	}
 }

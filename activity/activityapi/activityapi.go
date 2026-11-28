@@ -125,7 +125,7 @@ func (s *Service) List(ctx context.Context, q activity.Query) (page.Offset[Item]
 			Href:         href,
 		})
 	}
-	return page.NewOffset(items, q.Page, res.Total), nil
+	return page.NewOffset(items, page.OffsetParams{Page: res.Page, PerPage: res.PerPage}, res.Total), nil
 }
 
 func (s *Service) resolveActors(ctx context.Context, rows []activity.Activity) (map[identity.Ref]string, error) {

@@ -86,7 +86,30 @@ func TestCredentialsAndWithDB(t *testing.T) {
 		t.Fatalf("credentials = %+v, want [%s]", rec.credentials, sub1.Credential)
 	}
 
+	// 传入 *database.Tx 同样延迟到提交后发送。
+	sub2, err := store.Validate(ctx, plain2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := database.RunInTx(ctx, db, nil, func(ctx context.Context, tx database.Tx) error {
+		if err := store.WithDB(&tx).Revoke(ctx, sub2, sub2.Credential); err != nil {
+			return err
+		}
+		if len(rec.credentials) != 1 {
+			t.Fatalf("expected no recheck before commit, got %+v", rec.credentials)
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if len(rec.credentials) != 2 || rec.credentials[1] != sub2.Credential {
+		t.Fatalf("credentials = %+v, want [..., %s]", rec.credentials, sub2.Credential)
+	}
+
 	// RevokeSubject 发 RecheckSubject。
+	if _, err := store.Login(ctx, user, apitoken.Device{UserAgent: "ua3"}); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := store.RevokeSubject(ctx, user.Ref()); err != nil {
 		t.Fatal(err)
 	}

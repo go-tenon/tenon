@@ -1,6 +1,7 @@
 package search
 
 import (
+	"slices"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -153,24 +154,13 @@ func parseQuery(tok Tokenizer, text string) queryTerms {
 		}
 		if seen[s] {
 			// 最后一个词与前面的词重复：去掉前面的，让它按前缀匹配
-			q.terms = removeTerm(q.terms, s)
+			q.terms = slices.DeleteFunc(q.terms, func(t string) bool { return t == s })
 		}
 		seen[s] = true
 		q.terms = append(q.terms, s)
 		q.prefix = last && t.End == len(text)
 	}
 	return q
-}
-
-// removeTerm 从 terms 中去掉 s，原地修改。
-func removeTerm(terms []string, s string) []string {
-	out := terms[:0]
-	for _, t := range terms {
-		if t != s {
-			out = append(out, t)
-		}
-	}
-	return out
 }
 
 // matches 报告索引中的词 s 是否命中查询。

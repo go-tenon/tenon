@@ -153,6 +153,7 @@ func (d *Deliverer) send(ctx context.Context, ep *Endpoint, del *Delivery) (int,
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode >= 200 && resp.StatusCode < 300 {
+		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4<<10))
 		return resp.StatusCode, nil
 	}
 	snippet, _ := io.ReadAll(io.LimitReader(resp.Body, maxError))

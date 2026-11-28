@@ -14,8 +14,15 @@ import (
 	"github.com/google/uuid"
 	"github.com/uptrace/bun"
 
+	"github.com/go-tenon/tenon/database"
 	"github.com/go-tenon/tenon/errorx"
+	"github.com/go-tenon/tenon/identity"
+	"github.com/go-tenon/tenon/operation"
+	"github.com/go-tenon/tenon/queue"
 )
+
+// ReindexBatch 是重建时 Scan 回调一次返回的 key 数，每处理完一批保存一次进度。
+const ReindexBatch = 500
 
 // Table 是一张索引版本表。
 type Table struct {
@@ -116,4 +123,104 @@ func (t Table) CountKeys(ctx context.Context, db bun.IDB, index string) (int, er
 	var n int
 	err := db.NewRaw(`SELECT COUNT(*) FROM `+t.Keys+` WHERE index_name = ?`, index).Scan(ctx, &n)
 	return n, errors.Wrapf(err, "%s: count keys", t.Keys)
+}
+
+// RebuildConfig 配置一次索引重建的执行步骤与回调。
+type RebuildConfig struct {
+	Prefix    string
+	Invalid   error
+	DropStale func(ctx context.Context) error
+	CheckKey  func(key string) error
+	Prepare   func(ctx context.Context, version int) error
+	Scan      func(ctx context.Context, after string, limit int) ([]string, error)
+	Refresh   func(ctx context.Context, key string, version int) error
+}
+
+// Reindex 登记 owner 发起的索引重建并在 tx 中发布重建任务，返回 pending 状态的操作。
+func (t Table) Reindex(ctx context.Context, tx bun.IDB, ops *operation.Service, owner identity.Subject, prefix, index string, topic queue.Topic[uuid.UUID]) (*operation.Operation, error) {
+	op, err := ops.Start(ctx, tx, owner, prefix+".reindex."+index)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := t.StartBuild(ctx, tx, index, op.ID); err != nil {
+		return nil, err
+	}
+	if err := topic.Publish(ctx, tx, op.ID); err != nil {
+		return nil, errors.Wrapf(err, "%s: publish %s reindex", prefix, index)
+	}
+	return op, nil
+}
+
+// Rebuild 执行操作 id 的通用重建状态机：清理旧版本、按批次扫描并刷新 key、保存进度、切换版本后再次清理。
+func (t Table) Rebuild(ctx context.Context, db *bun.DB, ops *operation.Service, index string, id uuid.UUID, cfg RebuildConfig) error {
+	if err := cfg.DropStale(ctx); err != nil {
+		return err
+	}
+	err := ops.Run(ctx, id, func(ctx context.Context, r *operation.Run) error {
+		b, err := t.CurrentBuild(ctx, db, index, id, false)
+		if err != nil {
+			return err
+		}
+		version, after := int(b.Building.Int64), ""
+		if b.LastKey != nil {
+			after = *b.LastKey
+		}
+		if cfg.Prepare != nil {
+			if err := cfg.Prepare(ctx, version); err != nil {
+				return err
+			}
+		}
+		op := r.Operation()
+		total, processed := op.Total, op.Processed
+		if after == "" {
+			if total, err = t.CountKeys(ctx, db, index); err != nil {
+				return err
+			}
+			r.SetTotal(total)
+		}
+		for {
+			keys, err := cfg.Scan(ctx, after, ReindexBatch)
+			if err != nil {
+				return errors.Wrapf(err, "%s: scan %s", cfg.Prefix, index)
+			}
+			if len(keys) == 0 {
+				break
+			}
+			if keys[len(keys)-1] == after {
+				return queue.Permanent(errors.Newf("%s: scan of %s returned %q again after it", cfg.Prefix, index, after))
+			}
+			failed := 0
+			for _, key := range keys {
+				if err := cfg.CheckKey(key); err != nil {
+					return queue.Permanent(err)
+				}
+				err := cfg.Refresh(ctx, key, version)
+				if errors.Is(err, cfg.Invalid) {
+					failed++
+				} else if err != nil {
+					return err
+				}
+			}
+			after = keys[len(keys)-1]
+			processed += len(keys)
+			r.Add(len(keys), failed)
+			if processed > total {
+				total = processed // 预计的个数来自原来的索引，可能偏少
+				r.SetTotal(total)
+			}
+			err = r.Save(ctx, func(ctx context.Context, tx database.Tx) error {
+				return t.SaveProgress(ctx, tx, index, id, after)
+			})
+			if err != nil {
+				return err
+			}
+		}
+		return r.Complete(ctx, func(ctx context.Context, tx database.Tx) error {
+			return t.FinishBuild(ctx, tx, index, id)
+		})
+	}, nil)
+	if err != nil {
+		return err
+	}
+	return cfg.DropStale(ctx)
 }

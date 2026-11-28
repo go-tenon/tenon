@@ -7,7 +7,6 @@ import (
 	"crypto/sha256"
 	"crypto/subtle"
 	"database/sql"
-	"encoding/base64"
 	"encoding/hex"
 	"math/big"
 	"slices"
@@ -511,11 +510,9 @@ func digits(n int) string {
 	return strings.Repeat("0", n-len(s)) + s
 }
 
-// token 返回 32 字节随机数的 URL 安全 base64。
+// token 返回随机凭证字符串。
 func token() string {
-	b := make([]byte, 32)
-	rand.Read(b)
-	return base64.RawURLEncoding.EncodeToString(b)
+	return rand.Text()
 }
 
 // sha 返回 s 的 SHA-256，十六进制。

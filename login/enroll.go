@@ -25,14 +25,7 @@ func (r *Realm) EnrollTOTP(ctx context.Context, enroll, account string) (TOTPSet
 // （Auth 记下登录时的方式加上 totp），以及新生成的恢复码，与 ConfirmTOTP 相同，只在这里返回明文。
 // 验证码不正确时返回 ErrInvalidCode；一次待完成的登录最多可以输错 5 次，enroll 无效、已过期或已用过时返回 ErrInvalidProof。
 func (r *Realm) CompleteEnroll(ctx context.Context, enroll, code string) (Outcome, []string, error) {
-	c, err := r.proof(ctx, r.db, enroll, purposeEnroll)
-	if err != nil {
-		return Outcome{}, nil, err
-	}
-	if err := r.attemptPending(ctx, c); err != nil {
-		return Outcome{}, nil, err
-	}
-	methods, err := c.methods()
+	c, methods, err := r.preparePending(ctx, enroll, purposeEnroll)
 	if err != nil {
 		return Outcome{}, nil, err
 	}

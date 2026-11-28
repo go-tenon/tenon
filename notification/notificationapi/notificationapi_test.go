@@ -31,6 +31,9 @@ func TestNotificationAPIListReadAndBroadcast(t *testing.T) {
 	if got := notificationapi.Topic(me); got != "inbox:platform:admin:a1" {
 		t.Fatalf("Topic = %q", got)
 	}
+	if got := notificationapi.Topic(notification.Recipient{Tenant: "platform", Ref: me.Ref}); got == "inbox:platform:admin:a1" {
+		t.Fatalf("tenant \"platform\" collided with platform scope topic %q", got)
+	}
 
 	sub := hub.Subscribe(notificationapi.Topic(me))
 	defer sub.Close()
@@ -93,5 +96,50 @@ func TestNotificationAPIListReadAndBroadcast(t *testing.T) {
 	n, err := notification.UnreadCount(context.Background(), db, me)
 	if err != nil || n != 0 {
 		t.Fatalf("unread=%d err=%v, want 0", n, err)
+	}
+
+	// 非法游标返回 422。
+	req = httptest.NewRequest(http.MethodGet, "/notifications?before=not-a-uuid", nil)
+	req.Header.Set("Authorization", "Bearer tok")
+	rec = httptest.NewRecorder()
+	r.ServeHTTP(rec, req)
+	if rec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("invalid before status=%d, want 422 (body=%s)", rec.Code, rec.Body.String())
+	}
+
+	// 默认格式化器过滤 // 与 /\ 前缀，防止开放重定向。
+	rDefault := chi.NewRouter()
+	apiDefault := rest.New(rDefault, rest.Options{
+		Accounts: identity.Accounts{"admin": nil},
+		Validate: func(context.Context, string) (identity.Subject, error) { return alice, nil },
+	})
+	notificationapi.Register(apiDefault, apiDefault.RequireToken(), db, hub)
+	if _, err := notification.Send(context.Background(), db, notification.Notification{
+		Event: "open.redirect.1",
+		Data:  map[string]any{"href": "//evil.example/path"},
+	}, me); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := notification.Send(context.Background(), db, notification.Notification{
+		Event: "open.redirect.2",
+		Data:  map[string]any{"href": `/\evil.example/path`},
+	}, me); err != nil {
+		t.Fatal(err)
+	}
+	req = httptest.NewRequest(http.MethodGet, "/notifications", nil)
+	req.Header.Set("Authorization", "Bearer tok")
+	rec = httptest.NewRecorder()
+	rDefault.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("default list status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	var defaultOut notificationapi.ListOutput
+	if err := json.Unmarshal(rec.Body.Bytes(), &defaultOut.Body); err != nil {
+		t.Fatal(err)
+	}
+	for _, it := range defaultOut.Body.Items {
+		if it.Href == "//evil.example/path" || it.Href == `/\evil.example/path` {
+			t.Fatalf("unsafe href was not stripped: %+v", it)
+		}
 	}
 }

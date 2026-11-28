@@ -218,7 +218,14 @@ func (g *Group[T]) Update(ctx context.Context, fn func(*T) error) error {
 	}
 	return database.RunInTx(ctx, g.db, nil, func(ctx context.Context, tx database.Tx) error {
 		// 先写入默认值，保证有一行可以锁住；否则两个并发的 Update 都读到默认值，后写的覆盖先写的。
-		_, err := tx.NewInsert().Model(&row{Name: g.name, Tenant: g.tenant, Payload: g.defaults, UpdatedAt: time.Now().UTC()}).
+		payload := g.defaults
+		if g.hasSecret {
+			var err error
+			if payload, err = transformSecrets(g.shape, payload, g.encryptSecret); err != nil {
+				return errors.Wrapf(err, "settings: encrypt %q", g.name)
+			}
+		}
+		_, err := tx.NewInsert().Model(&row{Name: g.name, Tenant: g.tenant, Payload: payload, UpdatedAt: time.Now().UTC()}).
 			On("CONFLICT (name, tenant) DO NOTHING").Exec(ctx)
 		if err != nil {
 			return errors.Wrapf(err, "settings: update %q", g.name)
@@ -253,7 +260,7 @@ func (g *Group[T]) Reset(ctx context.Context) error {
 // check 检查租户范围的设置组有合法的租户。
 func (g *Group[T]) check() error {
 	if g.scoped && !validKey(g.tenant) {
-		return ErrInvalid.New(errorx.Public("field", "tenant"))
+		return ErrInvalid.New(errorx.Field("tenant"))
 	}
 	return nil
 }
