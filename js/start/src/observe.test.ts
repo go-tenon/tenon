@@ -1,0 +1,60 @@
+import { afterEach, describe, expect, it, vi } from "vitest"
+import { createObserveBridge, type ObservableApp, type ObserveSink } from "./observe"
+
+describe("observe bridge", () => {
+  const origWindow = globalThis.window
+
+  afterEach(() => {
+    if (origWindow === undefined) {
+      Reflect.deleteProperty(globalThis, "window")
+    } else {
+      globalThis.window = origWindow
+    }
+  })
+
+  it("defers attachment until sink is enabled and syncs route & optional session", () => {
+    globalThis.window = {} as Window & typeof globalThis
+    const bridge = createObserveBridge()
+    let onResolved: (() => void) | undefined
+    let onSession: (() => void) | undefined
+    let currentUser: { account: string; tenant?: string } | null = { account: "u1", tenant: "t1" }
+
+    const app: ObservableApp = {
+      router: {
+        state: { matches: [{ routeId: "/_app/inbox" }] },
+        subscribe(_event, listener) {
+          onResolved = listener
+        },
+      },
+      session: {
+        identity: () => currentUser,
+        subscribe(listener) {
+          onSession = listener
+        },
+      },
+    }
+
+    const reportError = vi.fn()
+    const setViewName = vi.fn()
+    const setUser = vi.fn()
+    const clearUser = vi.fn()
+    const sink: ObserveSink = { reportError, setViewName, setUser, clearUser }
+
+    bridge.bind(app)
+    expect(setViewName).not.toHaveBeenCalled()
+
+    bridge.enable(sink)
+    expect(setViewName).toHaveBeenCalledWith("/_app/inbox")
+    expect(setUser).toHaveBeenCalledWith("u1", "t1")
+
+    currentUser = null
+    onSession?.()
+    expect(clearUser).toHaveBeenCalledTimes(1)
+
+    onResolved?.()
+    expect(setViewName).toHaveBeenCalledTimes(2)
+
+    bridge.reportError(new Error("boom"), { routeId: "/_app/inbox", pathname: "/t/acme/inbox", error: { status: 500 } })
+    expect(reportError).toHaveBeenCalledTimes(1)
+  })
+})
