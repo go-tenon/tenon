@@ -72,7 +72,7 @@ func Root(name, short string) *cobra.Command {
 // Run 构造一个加载配置后执行 run 的命令，适合只需要配置的一次性任务，例如发送一次报表。
 // run 的 ctx 在进程收到 SIGINT、SIGTERM 时被取消。常驻进程用 Serve，需要应用资源的命令用 Bind。
 func Run[C any](use, short string, run func(ctx context.Context, cfg C) error) *cobra.Command {
-	return leaf(use, short, func(cmd *cobra.Command) error {
+	return Leaf(use, short, func(cmd *cobra.Command) error {
 		cfg, err := LoadConfig[C](cmd)
 		if err != nil {
 			return err
@@ -209,8 +209,8 @@ func assignGroups(root *cobra.Command) {
 	root.SetCompletionCommandGroupID(GroupOps)
 }
 
-// leaf 构造不接受位置参数的命令。
-func leaf(use, short string, run func(cmd *cobra.Command) error) *cobra.Command {
+// Leaf 构造不接受位置参数的叶子命令。
+func Leaf(use, short string, run func(cmd *cobra.Command) error) *cobra.Command {
 	return &cobra.Command{
 		Use:   use,
 		Short: short,
@@ -221,7 +221,7 @@ func leaf(use, short string, run func(cmd *cobra.Command) error) *cobra.Command 
 
 // group 构造只包含子命令的命令；直接执行时输出帮助。
 func group(use, short string, children ...*cobra.Command) *cobra.Command {
-	cmd := leaf(use, short, func(cmd *cobra.Command) error { return cmd.Help() })
+	cmd := Leaf(use, short, func(cmd *cobra.Command) error { return cmd.Help() })
 	cmd.AddCommand(children...)
 	return cmd
 }

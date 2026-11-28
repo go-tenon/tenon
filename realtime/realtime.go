@@ -196,6 +196,17 @@ func (rt *Realtime) Unsubscribe(ref identity.Ref, channel string) error {
 	return errors.Wrap(rt.members.expel(channel, ref), "realtime: remove presence")
 }
 
+// realtimeHandler 包装 Realtime WebSocket 处理器并实现 httpx.RouteDescriber，让路由表能够审计访问策略。
+type realtimeHandler struct {
+	http.Handler
+	access string
+}
+
+// DescribeRoute 实现 httpx.RouteDescriber。
+func (h realtimeHandler) DescribeRoute() httpx.Route {
+	return httpx.Route{Access: h.access, Summary: "Realtime WebSocket"}
+}
+
 // Handler 返回接受 WebSocket 连接的处理器，客户端 SDK 连接到它所在的地址。
 //
 // Options.Validate 校验连接的 token，依次取 SDK 传入的 token、连接请求的 Authorization: Bearer 请求头、
@@ -210,19 +221,26 @@ func (rt *Realtime) Handler() http.Handler {
 		UseWriteBufferPool:         true,
 		ProcessCommandsOffReadLoop: true,
 	})
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if tenant := rt.opts.Tenant; tenant != nil {
-			r = r.WithContext(identity.WithTenant(r.Context(), tenant(r)))
-		}
-		token := httpx.BearerToken(r.Header.Get("Authorization"))
-		if token == "" {
-			token = rt.opts.SessionCookie.Token(r.Header.Get("Cookie"))
-		}
-		if token != "" {
-			r = r.WithContext(context.WithValue(r.Context(), requestTokenKey{}, token))
-		}
-		ws.ServeHTTP(hijackable(w), r)
-	})
+	access := httpx.AccessPublic
+	if rt.opts.Validate != nil {
+		access = "token"
+	}
+	return realtimeHandler{
+		access: access,
+		Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if tenant := rt.opts.Tenant; tenant != nil {
+				r = r.WithContext(identity.WithTenant(r.Context(), tenant(r)))
+			}
+			token := httpx.BearerToken(r.Header.Get("Authorization"))
+			if token == "" {
+				token = rt.opts.SessionCookie.Token(r.Header.Get("Cookie"))
+			}
+			if token != "" {
+				r = r.WithContext(context.WithValue(r.Context(), requestTokenKey{}, token))
+			}
+			ws.ServeHTTP(hijackable(w), r)
+		}),
+	}
 }
 
 // hijackable 沿着 Unwrap 找到实现 http.Hijacker 的 ResponseWriter：

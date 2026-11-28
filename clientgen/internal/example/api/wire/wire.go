@@ -9,7 +9,8 @@ import (
 	"bytes"
 	"context"
 	"encoding"
-	"encoding/json"
+	jsonv1 "encoding/json"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"io"
@@ -171,7 +172,7 @@ func (c *Client) Do(ctx context.Context, r *Request) error {
 	if r.Out == nil || res.StatusCode == http.StatusNoContent {
 		return nil
 	}
-	if err := json.NewDecoder(res.Body).Decode(r.Out); err != nil && !errors.Is(err, io.EOF) {
+	if err := jsonv1.NewDecoder(res.Body).Decode(r.Out); err != nil && !errors.Is(err, io.EOF) {
 		return fmt.Errorf("wire: decode %s %s response: %w", r.Method, r.Path, err)
 	}
 	return nil
@@ -226,7 +227,7 @@ func (c *Client) Stream(ctx context.Context, r *Request) iter.Seq2[Event, error]
 						return
 					}
 				}
-				ev, data, hasData = Event{}, nil, false
+				ev, data, hasData = Event{ID: ev.ID}, nil, false
 			case strings.HasPrefix(line, ":"): // 心跳等注释
 			default:
 				field, value, _ := strings.Cut(line, ":")
@@ -250,7 +251,7 @@ func (c *Client) Stream(ctx context.Context, r *Request) iter.Seq2[Event, error]
 // Decode 把事件数据解码为 T。
 func Decode[T any](data []byte) (*T, error) {
 	v := new(T)
-	if err := json.Unmarshal(data, v); err != nil {
+	if err := jsonv1.Unmarshal(data, v); err != nil {
 		return nil, fmt.Errorf("wire: decode event: %w", err)
 	}
 	return v, nil
@@ -452,6 +453,9 @@ func (c *Client) renew(ctx context.Context, stale string) (string, bool) {
 	return fresh, err == nil && fresh != ""
 }
 
+// jsonOptions 是 encoding/json v1 的语义加上 nil 切片编码为 []、nil map 编码为 {}，与服务端 contract.MarshalJSON 一致。
+var jsonOptions = json.JoinOptions(jsonv1.DefaultOptionsV1(), json.FormatNilSliceAsNull(false), json.FormatNilMapAsNull(false))
+
 // encodeBody 把 v 编码为 JSON 请求体，nil 或空指针时返回 nil。
 func encodeBody(v any) ([]byte, error) {
 	if v == nil {
@@ -460,7 +464,7 @@ func encodeBody(v any) ([]byte, error) {
 	if rv := reflect.ValueOf(v); rv.Kind() == reflect.Pointer && rv.IsNil() {
 		return nil, nil
 	}
-	return json.Marshal(v)
+	return json.Marshal(v, jsonOptions)
 }
 
 // drain 读完并关闭响应体，让连接可以复用。
@@ -478,7 +482,7 @@ func decodeError(res *http.Response) error {
 		Errors []FieldError   `json:"errors"`
 		Params map[string]any `json:"params"`
 	}
-	if json.NewDecoder(io.LimitReader(res.Body, 1<<20)).Decode(&problem) == nil {
+	if jsonv1.NewDecoder(io.LimitReader(res.Body, 1<<20)).Decode(&problem) == nil {
 		e.Code, e.Detail, e.Fields, e.Params = Code(problem.Code), problem.Detail, problem.Errors, problem.Params
 	}
 	if e.Detail == "" {

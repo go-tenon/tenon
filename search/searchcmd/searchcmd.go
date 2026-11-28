@@ -66,7 +66,12 @@ func New(db *bun.DB, indexes ...Index) *cobra.Command {
 		},
 	}
 	reindex.Flags().Bool("detach", false, "发起重建后立即返回，不等待完成")
-	root := &cobra.Command{Use: "search", Short: "全文搜索索引和向量索引"}
+	root := &cobra.Command{
+		Use:   "search",
+		Short: "全文搜索索引和向量索引",
+		Args:  command.NoArgs,
+		RunE:  func(cmd *cobra.Command, _ []string) error { return cmd.Help() },
+	}
 	root.AddCommand(reindex)
 	return command.InGroup(root, command.GroupOps)
 }

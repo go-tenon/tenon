@@ -45,7 +45,7 @@ func (a *API) SettingsPages() []Settings { return slices.Clone(a.settings) }
 
 // checkSettings 检查 s 引用的接口和字段，补全默认的表单字段。
 func (a *API) checkSettings(s *Settings) error {
-	if !resourceName.MatchString(s.Name) {
+	if !operationID.MatchString(s.Name) {
 		return fmt.Errorf("name must be kebab-case, e.g. site")
 	}
 	if slices.ContainsFunc(a.settings, func(x Settings) bool { return x.Name == s.Name }) {

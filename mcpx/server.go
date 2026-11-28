@@ -16,6 +16,7 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"go.opentelemetry.io/otel/trace"
 
 	"github.com/go-tenon/tenon/contract"
 	"github.com/go-tenon/tenon/errorx"
@@ -232,6 +233,7 @@ func (s *Server) failure(ctx context.Context, tool string, err error) *mcp.CallT
 		}
 	} else {
 		s.logger.ErrorContext(ctx, "tool failed", "mcp.tool", tool, "error", err)
+		logging.RecordError(trace.SpanFromContext(ctx), err)
 		text = "internal error"
 		if errorx.KindOf(err) == errorx.Unavailable {
 			text = "service temporarily unavailable, try again later"

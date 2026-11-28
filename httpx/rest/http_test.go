@@ -1,14 +1,20 @@
 package rest_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/go-chi/chi/v5"
+	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 
 	"github.com/go-tenon/tenon/errorx"
 	"github.com/go-tenon/tenon/httpx"
@@ -122,4 +128,87 @@ func TestRequirePermissionsAndHandleHTTP(t *testing.T) {
 	if rr.Code != http.StatusOK {
 		t.Fatalf("huma code=%d", rr.Code)
 	}
+}
+
+func TestHandleHTTPTenantRouteDescriberAndBackendFailure(t *testing.T) {
+	t.Parallel()
+	var logs bytes.Buffer
+	recorder := tracetest.NewSpanRecorder()
+	tp := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(recorder))
+
+	errAuthDown := errorx.Define(errorx.Unavailable, "test.auth_down")
+	r := chi.NewRouter()
+	api := rest.New(r, rest.Options{
+		Logger: slog.New(slog.NewTextHandler(&logs, nil)),
+		Tenant: func(ctx huma.Context) string { return ctx.Header("X-Tenant") },
+		Validate: func(_ context.Context, token string) (identity.Subject, error) {
+			if token == "down" {
+				return identity.Subject{}, errAuthDown.New()
+			}
+			return identity.Subject{Type: "user", ID: "u1", BoundTenant: "acme", Permissions: []string{"files:read"}}, nil
+		},
+		Accounts: identity.Accounts{"user": nil},
+	})
+	api.HandleHTTP(http.MethodGet, "/tenant-download", func(w http.ResponseWriter, r *http.Request, _ identity.Subject) error {
+		_, _ = w.Write([]byte("tenant:" + identity.TenantFromContext(r.Context())))
+		return nil
+	}, "files:read")
+
+	// 路由表记录了 AccessToken 和权限
+	var found *httpx.Route
+	for _, rt := range httpx.Routes(r) {
+		if rt.Path == "/tenant-download" {
+			found = &rt
+			break
+		}
+	}
+	if found == nil || found.Access != rest.AccessToken || !slices.Equal(found.Permissions, []string{"files:read"}) {
+		t.Fatalf("unexpected route description: %+v", found)
+	}
+
+	// 同租户请求自动写入 identity.TenantFromContext
+	reqOK := httptest.NewRequest(http.MethodGet, "/tenant-download", nil)
+	reqOK.Header.Set("Authorization", "Bearer ok")
+	reqOK.Header.Set("X-Tenant", "acme")
+	rr := httptest.NewRecorder()
+	r.ServeHTTP(rr, reqOK)
+	if rr.Code != http.StatusOK || rr.Body.String() != "tenant:acme" {
+		t.Fatalf("tenant download code=%d body=%q", rr.Code, rr.Body.String())
+	}
+
+	// 跨租户被拒绝
+	reqCross := httptest.NewRequest(http.MethodGet, "/tenant-download", nil)
+	reqCross.Header.Set("Authorization", "Bearer ok")
+	reqCross.Header.Set("X-Tenant", "other")
+	rr = httptest.NewRecorder()
+	r.ServeHTTP(rr, reqCross)
+	if rr.Code != http.StatusForbidden {
+		t.Fatalf("cross tenant code=%d", rr.Code)
+	}
+
+	// 认证后端故障只记录一次日志与 span error，且返回 503
+	ctx, span := tp.Tracer("test").Start(context.Background(), "call")
+	reqFail := httptest.NewRequest(http.MethodGet, "/tenant-download", nil).WithContext(ctx)
+	reqFail.Header.Set("Authorization", "Bearer down")
+	rr = httptest.NewRecorder()
+	r.ServeHTTP(rr, reqFail)
+	span.End()
+	if rr.Code != http.StatusServiceUnavailable {
+		t.Fatalf("backend fail code=%d body=%s", rr.Code, rr.Body.String())
+	}
+	if count := strings.Count(logs.String(), "level=ERROR"); count != 1 {
+		t.Fatalf("expected 1 error log, got %d:\n%s", count, logs.String())
+	}
+	spans := recorder.Ended()
+	if len(spans) != 1 || len(spans[0].Events()) != 1 {
+		t.Fatalf("expected 1 span error event, got %+v", spans)
+	}
+
+	// RequireToken(nil, ...) 直接 panic
+	defer func() {
+		if recover() == nil {
+			t.Fatal("RequireToken(nil) should panic")
+		}
+	}()
+	rest.RequireToken(nil, nil)
 }

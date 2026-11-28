@@ -2,6 +2,7 @@ package rest
 
 import (
 	"context"
+	"log/slog"
 	"reflect"
 	"slices"
 	"strings"
@@ -15,16 +16,25 @@ import (
 	"github.com/go-tenon/tenon/logging"
 )
 
+// sseLoggerKey 在经 RegisterSSE 登记的端点上下文中传递 API 实例的日志器。
+type sseLoggerKey struct{}
+
 // RegisterSSE 登记一个以 text/event-stream 响应的端点。events 的键是事件名，值是该事件数据的类型，
 // 用于生成 OpenAPI 文档。
 //
 // 处理器先完成检查和准备，出错时照常返回错误，客户端收到 Problem Details；
 // 准备好后返回 SSE(fn)，fn 在连接上写出事件，脱离 httpx.Timeout 的超时限制。
 func RegisterSSE[I any](api *API, op huma.Operation, events map[string]any, handler func(context.Context, *I) (*huma.StreamResponse, error)) {
+	if api == nil {
+		panic("rest: nil API")
+	}
 	addEventStream(api, &op, events)
+	op.Middlewares = append(op.Middlewares, func(ctx huma.Context, next func(huma.Context)) {
+		next(huma.WithContext(ctx, context.WithValue(ctx.Context(), sseLoggerKey{}, api.logger)))
+	})
 	types := make(map[string]reflect.Type, len(events))
 	for name, v := range events {
-		types[name] = deref(reflect.TypeOf(v))
+		types[name] = derefType(reflect.TypeOf(v))
 	}
 	register(api, op, types, handler)
 }
@@ -36,8 +46,12 @@ func SSE(fn func(s *httpx.Stream) error) *huma.StreamResponse {
 		r, w := humachi.Unwrap(hctx)
 		err := httpx.SSE(w, r, fn)
 		if err != nil && !errors.Is(err, context.Canceled) {
-			logging.Or(nil).ErrorContext(r.Context(), "event stream failed", logging.AttrComponent, "http", "error", err)
-			logging.RecordError(trace.SpanFromContext(r.Context()), err)
+			logger, _ := hctx.Context().Value(sseLoggerKey{}).(*slog.Logger)
+			if logger == nil {
+				logger = logging.Or(nil).With(logging.AttrComponent, "http")
+			}
+			logger.ErrorContext(hctx.Context(), "event stream failed", "error", err)
+			logging.RecordError(trace.SpanFromContext(hctx.Context()), err)
 		}
 	}}
 }
@@ -56,10 +70,7 @@ func addEventStream(api *API, op *huma.Operation, events map[string]any) {
 	registry := api.OpenAPI().Components.Schemas
 	var schemas []*huma.Schema
 	for name, v := range events {
-		t := reflect.TypeOf(v)
-		for t.Kind() == reflect.Pointer {
-			t = t.Elem()
-		}
+		t := derefType(reflect.TypeOf(v))
 		required := []string{"data"}
 		if name != "" && name != "message" {
 			// 默认的 message 事件省略 event 字段。

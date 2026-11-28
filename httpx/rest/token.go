@@ -5,10 +5,12 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
+	"github.com/danielgtaylor/huma/v2/adapters/humachi"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
 
@@ -64,7 +66,10 @@ func (a *API) RequireToken(permissions ...string) func(op *huma.Operation) {
 // 否则返回 403 http.cross_site：cookie 是浏览器自动附加的，这一步防止跨站请求伪造。Bearer 不受影响。
 // 路由表中的访问策略为 AccessToken。
 func RequireToken(api *API, validate identity.TokenValidator, permissions ...string) func(op *huma.Operation) {
-	if validate == nil && api != nil {
+	if api == nil {
+		panic("rest: nil API")
+	}
+	if validate == nil {
 		validate = api.validate
 	}
 	if validate == nil {
@@ -72,10 +77,7 @@ func RequireToken(api *API, validate identity.TokenValidator, permissions ...str
 	}
 	session := api.session
 	authenticate := func(ctx huma.Context) (identity.Subject, error) {
-		token := httpx.BearerToken(ctx.Header("Authorization"))
-		if token == "" {
-			token = session.Token(ctx.Header("Cookie"))
-		}
+		token, _ := extractToken(ctx.Header("Authorization"), ctx.Header("Cookie"), session)
 		if token == "" {
 			return identity.Subject{}, nil
 		}
@@ -83,10 +85,8 @@ func RequireToken(api *API, validate identity.TokenValidator, permissions ...str
 	}
 	// crossSite 拒绝用会话 cookie 认证、来自其他站点的写请求。
 	crossSite := func(ctx huma.Context) error {
-		if httpx.SafeMethod(ctx.Method()) || httpx.BearerToken(ctx.Header("Authorization")) != "" || session.Token(ctx.Header("Cookie")) == "" {
-			return nil
-		}
-		return sameOrigin(ctx)
+		_, fromCookie := extractToken(ctx.Header("Authorization"), ctx.Header("Cookie"), session)
+		return checkSameOrigin(ctx.Method(), fromCookie, ctx.Header("Sec-Fetch-Site"), ctx.Header("Origin"), ctx.Host())
 	}
 	return requireAuth(api, AccessToken, tokenSchemes(session.CookieName()), "Bearer", crossSite, authenticate, permissions...)
 }
@@ -109,18 +109,11 @@ func (a *API) Authenticate(r *http.Request, permissions ...string) (identity.Sub
 	if len(a.accounts) == 0 {
 		panic("rest: Options.Accounts is required for authenticated operations")
 	}
-	bearer := httpx.BearerToken(r.Header.Get("Authorization"))
-	cookieToken := a.session.Token(r.Header.Get("Cookie"))
-	if !httpx.SafeMethod(r.Method) && bearer == "" && cookieToken != "" {
-		if !httpx.SameOrigin(r.Header.Get("Sec-Fetch-Site"), r.Header.Get("Origin"), r.Host) {
-			return identity.Subject{}, httpx.ErrCrossSite.New()
-		}
+	token, fromCookie := extractToken(r.Header.Get("Authorization"), r.Header.Get("Cookie"), a.session)
+	if err := checkSameOrigin(r.Method, fromCookie, r.Header.Get("Sec-Fetch-Site"), r.Header.Get("Origin"), r.Host); err != nil {
+		return identity.Subject{}, err
 	}
 	auth := func(c context.Context) (identity.Subject, error) {
-		token := bearer
-		if token == "" {
-			token = cookieToken
-		}
 		if token == "" {
 			return identity.Subject{}, nil
 		}
@@ -142,6 +135,20 @@ func (a *API) Authenticate(r *http.Request, permissions ...string) (identity.Sub
 	return sub, nil
 }
 
+// httpRoute 包装 HandleHTTP 注册的原生处理器并实现 httpx.RouteDescriber，让路由表能够审计访问策略与所需权限。
+type httpRoute struct {
+	handler     http.HandlerFunc
+	permissions []string
+}
+
+// ServeHTTP 实现 http.Handler。
+func (rt httpRoute) ServeHTTP(w http.ResponseWriter, r *http.Request) { rt.handler(w, r) }
+
+// DescribeRoute 实现 httpx.RouteDescriber。
+func (rt httpRoute) DescribeRoute() httpx.Route {
+	return httpx.Route{Access: AccessToken, Permissions: slices.Clone(rt.permissions)}
+}
+
 // HandleHTTP 在 API 的底层 chi 路由上注册一个需要 Token 认证的原生 HTTP 处理器（常用于文件流、导出表格下载等非 JSON 响应）。
 // 认证失败、权限不足或 fn 返回错误时自动使用 API 的本地化错误与访问日志语义写出 Problem Details；
 // 注册阶段不执行认证依赖校验，支持离线构造路由表与文档。
@@ -150,33 +157,59 @@ func (a *API) HandleHTTP(method, path string, fn func(w http.ResponseWriter, r *
 		panic("rest: HandleHTTP requires non-nil API and handler")
 	}
 	perms := append([]string(nil), permissions...)
-	a.router.MethodFunc(method, path, func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Cache-Control", "no-store")
-		sub, err := a.Authenticate(r, perms...)
-		switch {
-		case err == nil:
-		case identity.Failed(err):
-			a.logger.ErrorContext(r.Context(), "authentication backend failed", "scheme", AccessToken, "error", err)
-			logging.RecordError(trace.SpanFromContext(r.Context()), err)
-			a.WriteError(w, r, huma.NewError(httpx.StatusOf(err), "authentication unavailable"))
-			return
-		case errors.Is(err, identity.ErrUnauthenticated):
-			w.Header().Set("WWW-Authenticate", "Bearer")
-			a.WriteError(w, r, err)
-			return
-		default:
-			a.WriteError(w, r, err)
-			return
-		}
-		reqCtx := identity.WithSubject(r.Context(), sub)
-		if sub.Impersonated() {
-			reqCtx = logging.WithAttrs(reqCtx, slog.String(logging.AttrImpersonator, sub.Impersonator.String()))
-			trace.SpanFromContext(reqCtx).SetAttributes(attribute.String("enduser.impersonator", sub.Impersonator.String()))
-		}
-		if err := fn(w, r.WithContext(reqCtx), sub); err != nil {
-			a.WriteError(w, r, err)
-		}
+	a.router.Method(method, path, httpRoute{
+		permissions: perms,
+		handler: func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Cache-Control", "no-store")
+			if a.tenant != nil {
+				hctx := humachi.NewContext(&huma.Operation{Method: method, Path: path}, r, w)
+				r = r.WithContext(identity.WithTenant(r.Context(), a.tenant(hctx)))
+			}
+			sub, err := a.Authenticate(r, perms...)
+			switch {
+			case err == nil:
+			case identity.Failed(err):
+				a.logger.ErrorContext(r.Context(), "authentication backend failed", "scheme", AccessToken, "error", err)
+				logging.RecordError(trace.SpanFromContext(r.Context()), err)
+				writeHTTPProblem(w, huma.NewError(httpx.StatusOf(err), "authentication unavailable"))
+				return
+			case errors.Is(err, identity.ErrUnauthenticated):
+				w.Header().Set("WWW-Authenticate", "Bearer")
+				a.WriteError(w, r, err)
+				return
+			default:
+				a.WriteError(w, r, err)
+				return
+			}
+			reqCtx := identity.WithSubject(r.Context(), sub)
+			if sub.Impersonated() {
+				reqCtx = logging.WithAttrs(reqCtx, slog.String(logging.AttrImpersonator, sub.Impersonator.String()))
+				trace.SpanFromContext(reqCtx).SetAttributes(attribute.String("enduser.impersonator", sub.Impersonator.String()))
+			}
+			if err := fn(w, r.WithContext(reqCtx), sub); err != nil {
+				a.WriteError(w, r, err)
+			}
+		},
 	})
+}
+
+// extractToken 按 Bearer 优先于会话 Cookie 的顺序提取凭据，并报告是否来自会话 Cookie。
+func extractToken(authHeader, cookieHeader string, session httpx.SessionCookie) (token string, fromCookie bool) {
+	if bearer := httpx.BearerToken(authHeader); bearer != "" {
+		return bearer, false
+	}
+	if cookie := session.Token(cookieHeader); cookie != "" {
+		return cookie, true
+	}
+	return "", false
+}
+
+// checkSameOrigin 拒绝用会话 Cookie 认证的跨站写请求。
+func checkSameOrigin(method string, fromCookie bool, secFetchSite, origin, host string) error {
+	if !fromCookie || httpx.SafeMethod(method) || httpx.SameOrigin(secFetchSite, origin, host) {
+		return nil
+	}
+	return httpx.ErrCrossSite.New()
 }
 
 // sameOrigin 检查请求来自同一来源，否则返回 403。
@@ -191,6 +224,9 @@ func sameOrigin(ctx huma.Context) error {
 // 用于设置会话 cookie 的公开接口，例如浏览器的登录：防止其他网站让用户在不知情时登录攻击者的账号（登录 CSRF）。
 // App 等客户端不经过这些接口，它们调用在响应体中返回 token 的接口。
 func SameOrigin(api *API) func(op *huma.Operation) {
+	if api == nil {
+		panic("rest: nil API")
+	}
 	return func(op *huma.Operation) {
 		op.Middlewares = append(op.Middlewares, func(ctx huma.Context, next func(huma.Context)) {
 			if err := sameOrigin(ctx); err != nil {
@@ -216,6 +252,9 @@ func SameOrigin(api *API) func(op *huma.Operation) {
 // 凭据失效或失去权限时结束连接。
 // 每条路由只能声明一种认证方案。RequireToken 是同类的内置方案。Options.Accounts 为空时 panic。
 func RequireAuth(api *API, name string, scheme *huma.SecurityScheme, authenticate Authenticator, permissions ...string) func(op *huma.Operation) {
+	if api == nil {
+		panic("rest: nil API")
+	}
 	if name == "" || scheme == nil || authenticate == nil {
 		panic("rest: RequireAuth requires a scheme name, a security scheme and an authenticator")
 	}
@@ -394,7 +433,7 @@ func Confirmed(maxAge time.Duration) func(op *huma.Operation) {
 }
 
 // registerScheme 在 OpenAPI 组件中登记安全方案。
-func registerScheme(api huma.API, name string, scheme *huma.SecurityScheme) {
+func registerScheme(api *API, name string, scheme *huma.SecurityScheme) {
 	oapi := api.OpenAPI()
 	if oapi.Components == nil {
 		oapi.Components = &huma.Components{}
@@ -430,10 +469,7 @@ func authScheme(op *huma.Operation) string {
 	return name
 }
 
-// problem 转换中间件中的业务错误；api 为 *API 时按请求语言翻译 detail。
-func problem(api huma.API, ctx huma.Context, err error) huma.StatusError {
-	if a, ok := api.(*API); ok {
-		return a.httpError(ctx.Context(), err)
-	}
-	return FromError(err)
+// problem 按请求语言转换中间件中的业务错误。
+func problem(api *API, ctx huma.Context, err error) huma.StatusError {
+	return api.httpError(ctx.Context(), err)
 }

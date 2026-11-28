@@ -22,13 +22,13 @@ func (n *schemaNames) bodies(types ...reflect.Type) {
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	for _, t := range types {
-		t = deref(t)
-		if t.Kind() != reflect.Struct || t.Name() == "" {
+		t = derefType(t)
+		if t == nil || t.Kind() != reflect.Struct || t.Name() == "" {
 			continue
 		}
 		for _, f := range reflect.VisibleFields(t) {
-			ft := deref(f.Type)
-			if ft.Kind() != reflect.Struct || ft.Name() != "" {
+			ft := derefType(f.Type)
+			if ft == nil || ft.Kind() != reflect.Struct || ft.Name() != "" {
 				continue
 			}
 			if _, ok := n.anon[ft]; !ok {
@@ -40,21 +40,13 @@ func (n *schemaNames) bodies(types ...reflect.Type) {
 
 // name 返回类型 t 的 schema 名称：匿名类型按 hint 命名，同一个匿名类型总是得到同一个名称。
 func (n *schemaNames) name(t reflect.Type, hint string) string {
-	if deref(t).Name() == "" {
+	if dt := derefType(t); dt != nil && dt.Name() == "" {
 		n.mu.Lock()
-		name, ok := n.anon[deref(t)]
+		name, ok := n.anon[dt]
 		n.mu.Unlock()
 		if ok {
 			return name
 		}
 	}
 	return contract.SchemaName(t, hint)
-}
-
-// deref 去掉 t 的全部指针，返回元素类型。
-func deref(t reflect.Type) reflect.Type {
-	for t.Kind() == reflect.Pointer {
-		t = t.Elem()
-	}
-	return t
 }

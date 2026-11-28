@@ -101,7 +101,12 @@ func New(db bun.IDB, opts ...Option) *cobra.Command {
 	list.Flags().String("topic", "", "只列出这个 topic 的失败任务")
 	list.Flags().Int("limit", 20, "最多列出的条数")
 
-	root := &cobra.Command{Use: "queue", Short: "队列"}
+	root := &cobra.Command{
+		Use:   "queue",
+		Short: "队列",
+		Args:  command.NoArgs,
+		RunE:  func(cmd *cobra.Command, _ []string) error { return cmd.Help() },
+	}
 	root.AddCommand(status, list)
 	return command.InGroup(root, command.GroupOps)
 }

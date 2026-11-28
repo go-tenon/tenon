@@ -178,16 +178,28 @@ func (t *tsGen) resourceTS(r rest.Resource, templates map[string]map[string]stri
 			fields = append(fields, f)
 		}
 	}
-	keys := []string{r.Name + ".title"}
-	for _, f := range fields {
-		keys = append(keys, r.Name+".fields."+f)
+	actions := make([]string, len(r.Actions))
+	for i, a := range r.Actions {
+		actions[i] = a.Name
 	}
-	for _, a := range r.Actions {
-		keys = append(keys, r.Name+".actions."+a.Name)
+	langsTS, warnings := labelsTS("resource", r.Name, fields, actions, true, resourceInlineMessages(r), templates, defaultLang)
+	b.WriteString("    labels: {\n" + langsTS + "    },\n")
+	b.WriteString("  },\n")
+	return b.String(), warnings, nil
+}
+
+// labelsTS 按语言收集资源或设置页的 title、fields、descriptions 与 actions 显示文字并生成 TypeScript 对象字面量。
+func labelsTS(kind, name string, fields, actions []string, hasActions bool, inline map[string]string, templates map[string]map[string]string, defaultLang string) (string, []string) {
+	keys := make([]string, 0, 1+len(fields)+len(actions))
+	keys = append(keys, name+".title")
+	for _, f := range fields {
+		keys = append(keys, name+".fields."+f)
+	}
+	for _, a := range actions {
+		keys = append(keys, name+".actions."+a)
 	}
 	var warnings []string
 	var langs strings.Builder
-	inline := resourceInlineMessages(r)
 	for _, lang := range candidateLanguages(templates, defaultLang) {
 		msgs := templates[lang]
 		if lang == defaultLang && len(inline) > 0 {
@@ -203,29 +215,29 @@ func (t *tsGen) resourceTS(r rest.Resource, templates map[string]map[string]stri
 			continue
 		}
 		if len(missing) > 0 {
-			warnings = append(warnings, fmt.Sprintf("resource %s has no %s label for %s", r.Name, lang, strings.Join(missing, ", ")))
+			warnings = append(warnings, fmt.Sprintf("%s %s has no %s label for %s", kind, name, lang, strings.Join(missing, ", ")))
 		}
 		langs.WriteString("      " + strconv.Quote(lang) + ": {\n")
-		if title, ok := msgs[r.Name+".title"]; ok {
+		if title, ok := msgs[name+".title"]; ok {
 			langs.WriteString("        title: " + strconv.Quote(title) + ",\n")
 		}
-		langs.WriteString("        fields: { " + labels(msgs, r.Name+".fields.", fields) + " },\n")
-		if d := labels(msgs, r.Name+".descriptions.", fields); d != "" {
+		langs.WriteString("        fields: { " + labels(msgs, name+".fields.", fields) + " },\n")
+		if d := labels(msgs, name+".descriptions.", fields); d != "" {
 			langs.WriteString("        descriptions: { " + d + " },\n")
 		}
-		names := make([]string, len(r.Actions))
-		for i, a := range r.Actions {
-			names[i] = a.Name
+		if hasActions {
+			langs.WriteString("        actions: { " + labels(msgs, name+".actions.", actions) + " },\n")
 		}
-		langs.WriteString("        actions: { " + labels(msgs, r.Name+".actions.", names) + " },\n")
 		langs.WriteString("      },\n")
 	}
 	if langs.Len() == 0 {
-		warnings = append(warnings, fmt.Sprintf("resource %s has no labels; set Title/Labels on rest.Resource or add messages %s.title, %s.fields.<field> and %s.actions.<action> to the translations", r.Name, r.Name, r.Name, r.Name))
+		if hasActions {
+			warnings = append(warnings, fmt.Sprintf("resource %s has no labels; set Title/Labels on rest.Resource or add messages %s.title, %s.fields.<field> and %s.actions.<action> to the translations", name, name, name, name))
+		} else {
+			warnings = append(warnings, fmt.Sprintf("settings %s has no labels; set Title/Labels on rest.Settings or add messages %s.title and %s.fields.<field> to the translations", name, name, name))
+		}
 	}
-	b.WriteString("    labels: {\n" + langs.String() + "    },\n")
-	b.WriteString("  },\n")
-	return b.String(), warnings, nil
+	return langs.String(), warnings
 }
 
 // resourceInlineMessages 把 rest.Resource 上内联的默认标题、字段名、字段说明和操作名转为同键名的消息映射。

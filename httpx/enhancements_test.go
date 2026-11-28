@@ -109,7 +109,7 @@ func TestWriteError(t *testing.T) {
 	if err := json.Unmarshal(rr.Body.Bytes(), &payload); err != nil {
 		t.Fatal(err)
 	}
-	if payload.Code != "test.rate_limited" || len(payload.Errors) != 1 || payload.Errors[0].Location != "email" {
+	if payload.Code != "test.rate_limited" || len(payload.Errors) != 1 || payload.Errors[0].Location != "body.email" {
 		t.Fatalf("unexpected payload: %+v", payload)
 	}
 

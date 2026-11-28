@@ -104,14 +104,15 @@ func Handler(s *Server, opts HandlerOptions) http.Handler {
 			case err == nil:
 			case identity.Failed(err):
 				s.logger.ErrorContext(ctx, "authentication backend failed", "error", err)
+				logging.RecordError(trace.SpanFromContext(ctx), err)
 				httpx.WriteProblem(w, httpx.StatusOf(err), "authentication unavailable")
 				return
 			case errors.Is(err, identity.ErrUnauthenticated):
 				w.Header().Set("WWW-Authenticate", challenge)
-				httpx.WriteProblem(w, http.StatusUnauthorized, httpx.ErrorDetail(ctx, err))
+				httpx.WriteError(w, r.WithContext(ctx), err)
 				return
 			default:
-				httpx.WriteProblem(w, httpx.StatusOf(err), httpx.ErrorDetail(ctx, err))
+				httpx.WriteError(w, r.WithContext(ctx), err)
 				return
 			}
 			reqCtx := identity.WithSubject(ctx, sub)

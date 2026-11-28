@@ -29,6 +29,7 @@ type API struct {
 	validate      identity.TokenValidator
 	accounts      identity.Accounts
 	impersonation *identity.Impersonation
+	tenant        func(ctx huma.Context) string
 	checkTenant   func(ctx context.Context, tenant string) error
 	accountScope  bool
 	session       httpx.SessionCookie
@@ -123,7 +124,7 @@ func New(r chi.Router, opts Options) *API {
 	api := &API{
 		router: r, basePath: opts.BasePath, logger: opts.Logger,
 		validate: opts.Validate, accounts: opts.Accounts, impersonation: opts.Impersonation,
-		checkTenant: opts.CheckTenant, accountScope: opts.AccountScope,
+		tenant: opts.Tenant, checkTenant: opts.CheckTenant, accountScope: opts.AccountScope,
 		session: opts.SessionCookie, watcher: watcher, names: names,
 	}
 	// Huma 在 NewAPI 中就注册文档端点，因此先让 adapter 指向 api，文档端点也能取回它。

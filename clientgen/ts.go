@@ -39,7 +39,7 @@ type TSOptions struct {
 //   - api.ts：OpenAPI 中的类型，以及 createClient。接口按 operationId 分组，article-publish 生成
 //     client.article.publish；路径参数按顺序作为参数，查询参数、请求头和请求体合成最后一个参数；
 //   - errors.ts：errorx.Define 定义的错误码，按包分组，例如 ArticleErrors.SlugTaken；
-//   - runtime.ts：发送请求、刷新 access token、ApiError、事件流和下载；
+//   - runtime.ts：发送请求、处理会话过期与二次确认、ApiError、事件流和下载；
 //   - schemas.ts：每个接口的请求体和查询参数的校验规则（JSON Schema 的子集）；
 //   - messages.ts：各语言的验证提示模板，框架内置的文案加上 Translations 中的覆盖；
 //   - permissions.ts：权限目录（rest.Options.Permissions）和每个接口要求的权限；
@@ -51,18 +51,34 @@ type TSOptions struct {
 //
 // 类型来自 Huma 生成的 OpenAPI 文档，与 openapi.json 一致。
 func GenerateTS(api *rest.API, opts TSOptions) (*Result, error) {
-	g := &generator{
-		api: api, opts: Options{Main: opts.Main, Dir: opts.Dir, Rename: opts.Rename},
-		fset: token.NewFileSet(), pkgs: map[string]*packages.Package{}, modules: map[string]bool{frameworkModule: true},
-		docs: map[string]map[token.Pos]string{},
-	}
-	if err := g.load(); err != nil {
-		return nil, err
-	}
-	codes, err := g.collectCodes()
+	codes, templates, err := loadTSInputs([]*rest.API{api}, opts)
 	if err != nil {
 		return nil, err
 	}
+	return generateTSWith(api, opts, codes, templates)
+}
+
+// loadTSInputs 为一组 API 统一加载主包错误码与翻译模板，避免多个 API 重复解析源码与语言文件。
+func loadTSInputs(apis []*rest.API, opts TSOptions) ([]codeGroup, map[string]map[string]string, error) {
+	g := &generator{
+		opts:    Options{Main: opts.Main, Dir: opts.Dir, Rename: opts.Rename},
+		fset:    token.NewFileSet(),
+		pkgs:    map[string]*packages.Package{},
+		modules: map[string]bool{frameworkModule: true},
+		docs:    map[string]map[token.Pos]string{},
+	}
+	if err := g.load(apis...); err != nil {
+		return nil, nil, err
+	}
+	templates, err := i18n.Templates(opts.Translations...)
+	if err != nil {
+		return nil, nil, errors.Wrap(err, "clientgen: translations")
+	}
+	return g.collectCodes(), templates, nil
+}
+
+// generateTSWith 使用预加载的错误码和翻译模板为单个 API 生成 TypeScript 客户端。
+func generateTSWith(api *rest.API, opts TSOptions, codes []codeGroup, templates map[string]map[string]string) (*Result, error) {
 	t := &tsGen{api: api, registry: api.OpenAPI().Components.Schemas}
 	res := &Result{Files: map[string][]byte{}}
 	errorsTS, err := t.errors(codes, opts.Rename)
@@ -76,10 +92,6 @@ func GenerateTS(api *rest.API, opts TSOptions) (*Result, error) {
 	schemasTS, err := t.schemasTS()
 	if err != nil {
 		return nil, err
-	}
-	templates, err := i18n.Templates(opts.Translations...)
-	if err != nil {
-		return nil, errors.Wrap(err, "clientgen: translations")
 	}
 	permissionsTS, err := t.permissionsTS()
 	if err != nil {
@@ -275,7 +287,7 @@ func (t *tsGen) analyze(ep rest.Endpoint, events *strings.Builder) (*tsOp, error
 		name := pascal(strings.Split(ep.OperationID, "-")) + "Event"
 		var variants []string
 		for _, ev := range slices.Sorted(maps.Keys(ep.Events)) {
-			variants = append(variants, "{ event: "+strconv.Quote(ev)+"; data: "+t.typ(t.registry.Schema(ep.Events[ev], true, ""), "")+"; id?: string }")
+			variants = append(variants, "{ event: "+strconv.Quote(sseEventName(ev))+"; data: "+t.typ(t.registry.Schema(ep.Events[ev], true, ""), "")+"; id?: string }")
 		}
 		events.WriteString("\n/** " + ep.OperationID + " 推送的事件，按 event 区分。 */\nexport type " + name + " =\n  | " + strings.Join(variants, "\n  | ") + "\n")
 		o.events = name
@@ -422,7 +434,7 @@ func (t *tsGen) method(o *tsOp, indent string) string {
 		args = append(args, "options?: StreamOptions")
 		names := make([]string, 0, len(o.ep.Events))
 		for _, ev := range slices.Sorted(maps.Keys(o.ep.Events)) {
-			names = append(names, strconv.Quote(ev))
+			names = append(names, strconv.Quote(sseEventName(ev)))
 		}
 		ret, call = "AsyncGenerator<"+o.events+">", "rt.stream<"+o.events+">("+r+", options, ["+strings.Join(names, ", ")+"])"
 	case o.download:
@@ -451,6 +463,14 @@ func (t *tsGen) method(o *tsOp, indent string) string {
 	doc := strings.TrimSpace(o.ep.Summary + "\n\n" + o.ep.Description)
 	return tsDoc(doc+"\n\n"+o.ep.Method+" "+o.ep.Path, indent) + indent + o.method + ": (" + strings.Join(args, ", ") + "): " + ret + " =>\n" +
 		indent + "  " + call + ",\n"
+}
+
+// sseEventName 将空 SSE 事件名归一化为默认的 message 事件名，与 runtime.ts 保持一致。
+func sseEventName(ev string) string {
+	if ev == "" {
+		return "message"
+	}
+	return ev
 }
 
 // kv 把 m 写成按键排序的 TypeScript 对象字面量。

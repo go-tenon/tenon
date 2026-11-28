@@ -436,6 +436,15 @@ func TestRedisNATSandQueueTools(t *testing.T) {
 	if err != nil || res.IsError || strings.Contains(res.Text, "top-secret") || !strings.Contains(res.Text, "alice") {
 		t.Fatalf("ops_redis_get hash field should be redacted: err=%v text=%s", err, res.Text)
 	}
+	valSecretKey := prefix + "public_label"
+	if err := rdb.Set(ctx, valSecretKey, "$argon2id$v=19$m=19456,t=2,p=1$abc$def", 5*time.Minute).Err(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = rdb.Del(context.Background(), valSecretKey).Err() })
+	res, err = c.Call("ops_redis_get", map[string]any{"key": valSecretKey})
+	if err != nil || res.IsError || strings.Contains(res.Text, "$argon2id$") || !strings.Contains(res.Text, "[REDACTED]") {
+		t.Fatalf("ops_redis_get sensitive value should be redacted: err=%v text=%s", err, res.Text)
+	}
 
 	// NATS status + stream consumer listing
 	res, err = c.Call("ops_nats_status", map[string]any{"stream": streamName})
@@ -443,13 +452,21 @@ func TestRedisNATSandQueueTools(t *testing.T) {
 		t.Fatalf("ops_nats_status failed: err=%v text=%s", err, res.Text)
 	}
 
-	// Queue status + failed
+	// Queue status + failed (含载荷与元数据脱敏)
+	now := time.Now().UTC()
+	if _, err := qdb.ExecContext(ctx,
+		`INSERT INTO queue_failed_jobs (id, created_at, updated_at, topic, payload, metadata, attempts, error)
+		 VALUES (gen_random_uuid(), ?, ?, 'mail.send', ?, '{"api_key":"secret-meta","trace":"ok"}'::jsonb, 3, 'boom')`,
+		now, now, []byte(`{"email":"u@example.com","password":"pw-secret"}`),
+	); err != nil {
+		t.Fatal(err)
+	}
 	res, err = c.Call("ops_queue_status", map[string]any{})
 	if err != nil || res.IsError || !strings.Contains(res.Text, streamName) {
 		t.Fatalf("ops_queue_status failed: err=%v text=%s", err, res.Text)
 	}
 	res, err = c.Call("ops_queue_failed", map[string]any{})
-	if err != nil || res.IsError {
-		t.Fatalf("ops_queue_failed failed: err=%v text=%s", err, res.Text)
+	if err != nil || res.IsError || strings.Contains(res.Text, "pw-secret") || strings.Contains(res.Text, "secret-meta") || !strings.Contains(res.Text, "[REDACTED]") {
+		t.Fatalf("ops_queue_failed failed or leaked secrets: err=%v text=%s", err, res.Text)
 	}
 }

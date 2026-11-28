@@ -220,10 +220,11 @@ func (r *runner) handle(root context.Context, ep *endpoint, m *nats.Msg) (resp *
 	if !ep.spec.Public {
 		sub, err := r.authenticate(ctx, ep, m.Header)
 		if err != nil {
-			if identity.Failed(err) {
+			backendFailed := identity.Failed(err)
+			if backendFailed {
 				r.logger.ErrorContext(ctx, "authentication backend failed", "error", err)
 			}
-			return fail(r.problem(ctx, ep, err), err)
+			return fail(r.problem(ctx, err, !backendFailed), err)
 		}
 		ctx = identity.WithSubject(ctx, sub)
 		if sub.Impersonated() {
@@ -245,10 +246,10 @@ func (r *runner) handle(root context.Context, ep *endpoint, m *nats.Msg) (resp *
 		// 处理超过了时限（调用方的 X-Timeout 或 Options.Timeout），或者服务停止时等待超时被取消：
 		// 不是代码的错误，处理可能完成了一部分，结果不确定，调用方按超时处理。
 		status := http.StatusGatewayTimeout
-		r.logger.WarnContext(ctx, "rpc call did not finish in time", "rpc.endpoint", ep.spec.Name, "error", err)
+		r.logger.WarnContext(ctx, "rpc call did not finish in time", "error", err)
 		return fail(&Problem{Status: status, Title: http.StatusText(status), Detail: http.StatusText(status)}, nil)
 	case err != nil:
-		return fail(r.problem(ctx, ep, err), err)
+		return fail(r.problem(ctx, err, true), err)
 	}
 	resp.Data = data
 	return resp, ""
@@ -268,16 +269,16 @@ func (r *runner) authenticate(ctx context.Context, ep *endpoint, h nats.Header) 
 }
 
 // problem 把 err 转换为错误响应：业务错误带错误码、公开参数和按请求语言翻译的文案；
-// 系统故障和没有错误码的错误记录在日志中，响应只有状态码的描述。
-func (r *runner) problem(ctx context.Context, ep *endpoint, err error) *Problem {
+// logError 为真且遇到系统故障或没有错误码的错误时记录在日志中，响应只保留状态码的描述。
+func (r *runner) problem(ctx context.Context, err error, logError bool) *Problem {
 	code := errorx.CodeOf(err)
 	kind := errorx.KindOf(err)
 	status := statusOf(kind)
 	if code == "" {
 		status = http.StatusInternalServerError
 	}
-	if code == "" || kind.Systemic() {
-		r.logger.ErrorContext(ctx, "rpc call failed", "rpc.endpoint", ep.spec.Name, "error", err)
+	if logError && (code == "" || kind.Systemic()) {
+		r.logger.ErrorContext(ctx, "rpc call failed", "error", err)
 	}
 	p := &Problem{Status: status, Title: http.StatusText(status), Detail: http.StatusText(status), Code: code}
 	if code == "" {

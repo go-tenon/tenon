@@ -108,7 +108,7 @@ type app struct {
 	handler   http.Handler // 静态文件之外的请求：SSR 进程、开发服务器，或者页面外壳
 	client    *http.Client // Render 用，只在 SSR 前端和开发模式下有值
 	ready     atomic.Bool
-	pid       atomic.Int64
+	ssrState
 }
 
 // New 读取 apps 中 DistDir 下的清单，为每个前端准备处理器。apps 通常是项目 apps 包中 go:embed 嵌入的 dist 目录。
@@ -122,13 +122,9 @@ func New(apps fs.FS, opts Options) (*Host, error) {
 		h.logger = slog.Default()
 	}
 	if h.opts.CSP == nil {
-		origin := opts.Telemetry.Browser.Origin()
 		h.opts.CSP = func(_ *http.Request, nonce string) string {
 			p := DefaultPolicy(nonce)
-			if origin != "" {
-				p.AddConnectSrc(origin)
-				p.AddWorkerSrc("blob:")
-			}
+			p.AddTelemetry(opts.Telemetry.Browser)
 			return p.String()
 		}
 	}
@@ -352,8 +348,9 @@ func (h *Host) Run(ctx context.Context, serve func(context.Context) error) error
 	stop := func() error {
 		stopProcs()
 		var all []error
-		for _, c := range errs {
+		for i, c := range errs {
 			all = append(all, <-c)
+			ssr[i].clearPID()
 		}
 		return errors.Join(append(all, exe.close(), closeInternal())...)
 	}

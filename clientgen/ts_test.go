@@ -1,13 +1,18 @@
 package clientgen_test
 
 import (
+	"context"
 	"io/fs"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
 	"testing/fstest"
+
+	"github.com/danielgtaylor/huma/v2"
+	"github.com/go-chi/chi/v5"
 
 	"github.com/go-tenon/tenon/clientgen"
 	"github.com/go-tenon/tenon/httpx/rest"
@@ -124,4 +129,28 @@ func requireBun(t *testing.T) string {
 		t.Skip("bun not installed")
 	}
 	return bun
+}
+
+func TestGenerateTSNormalizesDefaultSSEEvent(t *testing.T) {
+	t.Parallel()
+	type payload struct {
+		Text string `json:"text"`
+	}
+	api := rest.New(chi.NewRouter(), rest.Options{Title: "SSE"})
+	op := huma.Operation{OperationID: "chat-stream", Method: http.MethodGet, Path: "/chat/stream"}
+	rest.Public()(&op)
+	rest.RegisterSSE(api, op, map[string]any{"": payload{}}, func(context.Context, *struct{}) (*huma.StreamResponse, error) {
+		return nil, nil
+	})
+	res, err := clientgen.GenerateTS(api, clientgen.TSOptions{Main: exampleMain})
+	if err != nil {
+		t.Fatal(err)
+	}
+	src := string(res.Files["api.ts"])
+	if !strings.Contains(src, `{ event: "message"; data: Payload; id?: string }`) {
+		t.Fatalf("expected message event union in api.ts:\n%s", src)
+	}
+	if !strings.Contains(src, `["message"]`) {
+		t.Fatalf("expected message event whitelist in rt.stream call:\n%s", src)
+	}
 }

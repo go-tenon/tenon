@@ -25,8 +25,8 @@ type Option func(*options)
 
 // options 是 migrate 命令的选项。
 type options struct {
-	name  string                                     // 为空时是主库的 migrate 命令
-	check func(cmd *cobra.Command, db *bun.DB) error // 在 up 执行迁移之前运行自检，为 nil 时不检查。
+	name  string                                               // 为空时是主库的 migrate 命令
+	check func(ctx context.Context, cfg any, db *bun.DB) error // 在 up 执行迁移之前运行自检，为 nil 时不检查。
 }
 
 // Name 为另一个数据库构造迁移命令：命令名是 name，挂在主库的 migrate 命令下，例如 migrate analytics up；
@@ -52,12 +52,12 @@ func Name(name string) Option {
 //	}))
 func Check[C any](groups func(cfg C, db *bun.DB) []doctor.Group) Option {
 	return func(o *options) {
-		o.check = func(cmd *cobra.Command, db *bun.DB) error {
-			cfg, err := command.LoadConfig[C](cmd)
-			if err != nil {
-				return err
+		o.check = func(ctx context.Context, rawCfg any, db *bun.DB) error {
+			cfg, ok := rawCfg.(C)
+			if !ok {
+				panic(fmt.Sprintf("migratecmd: Check config type %T does not match New", rawCfg))
 			}
-			return doctor.Require(cmd.Context(), groups(cfg, db)...)
+			return doctor.Require(ctx, groups(cfg, db)...)
 		}
 	}
 }
@@ -83,7 +83,7 @@ func New[C any](fsys fs.FS, dbConfig func(cfg C) database.Config, opts ...Option
 			}
 			defer db.Close()
 			if check && o.check != nil {
-				if err := o.check(cmd, db); err != nil {
+				if err := o.check(cmd.Context(), cfg, db); err != nil {
 					return err
 				}
 			}
@@ -98,14 +98,14 @@ func New[C any](fsys fs.FS, dbConfig func(cfg C) database.Config, opts ...Option
 	if o.name != "" {
 		use, short, dir = o.name, "数据库 "+o.name+" 的迁移", "migrations/"+o.name
 	}
-	root := leaf(use, short, func(cmd *cobra.Command) error { return cmd.Help() })
+	root := command.Leaf(use, short, func(cmd *cobra.Command) error { return cmd.Help() })
 	root.AddCommand(
-		leaf("up", "执行全部未执行的迁移", withProvider(true, func(ctx context.Context, out io.Writer, p *goose.Provider) error {
+		command.Leaf("up", "执行全部未执行的迁移", withProvider(true, func(ctx context.Context, out io.Writer, p *goose.Provider) error {
 			results, err := p.Up(ctx)
 			printResults(out, results)
 			return errors.Wrap(err, "migrate: up")
 		})),
-		leaf("status", "查看迁移状态", withProvider(false, func(ctx context.Context, out io.Writer, p *goose.Provider) error {
+		command.Leaf("status", "查看迁移状态", withProvider(false, func(ctx context.Context, out io.Writer, p *goose.Provider) error {
 			statuses, err := p.Status(ctx)
 			if err != nil {
 				return errors.Wrap(err, "migrate: status")
@@ -121,7 +121,7 @@ func New[C any](fsys fs.FS, dbConfig func(cfg C) database.Config, opts ...Option
 			}
 			return tw.Flush()
 		})),
-		leaf("down", "回滚最近一次迁移", withProvider(false, func(ctx context.Context, out io.Writer, p *goose.Provider) error {
+		command.Leaf("down", "回滚最近一次迁移", withProvider(false, func(ctx context.Context, out io.Writer, p *goose.Provider) error {
 			result, err := p.Down(ctx)
 			if result != nil {
 				printResults(out, []*goose.MigrationResult{result})
@@ -142,14 +142,4 @@ func printResults(out io.Writer, results []*goose.MigrationResult) {
 		}
 	}
 	_ = tw.Flush() // 写的是命令的输出，与 Fprintf 一样忽略错误
-}
-
-// leaf 构造不接受位置参数的命令。
-func leaf(use, short string, run func(cmd *cobra.Command) error) *cobra.Command {
-	return &cobra.Command{
-		Use:   use,
-		Short: short,
-		Args:  command.NoArgs,
-		RunE:  func(cmd *cobra.Command, _ []string) error { return run(cmd) },
-	}
 }

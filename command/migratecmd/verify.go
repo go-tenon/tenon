@@ -8,6 +8,7 @@ import (
 	"github.com/cockroachdb/errors"
 	"github.com/spf13/cobra"
 
+	"github.com/go-tenon/tenon/command"
 	"github.com/go-tenon/tenon/database/migrate"
 )
 
@@ -16,7 +17,7 @@ import (
 // 通过 New(...).AddCommand(Verify(...)) 挂载；离线运行，不连接数据库。
 func Verify(sources ...fs.FS) *cobra.Command {
 	var dir string
-	cmd := leaf("verify", "检查应用目录中的框架迁移是否与当前框架版本一致", func(cmd *cobra.Command) error {
+	cmd := command.Leaf("verify", "检查应用目录中的框架迁移是否与当前框架版本一致", func(cmd *cobra.Command) error {
 		if err := cmd.Context().Err(); err != nil {
 			return err
 		}

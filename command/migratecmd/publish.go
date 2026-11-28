@@ -6,6 +6,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/go-tenon/tenon/command"
 	"github.com/go-tenon/tenon/database/migrate"
 )
 
@@ -13,7 +14,7 @@ import (
 // Publish(login.Migrations(), apitoken.Migrations())。通过 New(...).AddCommand(Publish(...)) 挂载；只复制文件。
 func Publish(sources ...fs.FS) *cobra.Command {
 	var dir string
-	cmd := leaf("publish", "把框架迁移发布到应用目录", func(cmd *cobra.Command) error {
+	cmd := command.Leaf("publish", "把框架迁移发布到应用目录", func(cmd *cobra.Command) error {
 		if err := cmd.Context().Err(); err != nil {
 			return err
 		}

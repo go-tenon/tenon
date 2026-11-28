@@ -17,6 +17,7 @@ import (
 	"go.opentelemetry.io/otel/propagation"
 	"go.opentelemetry.io/otel/trace"
 
+	"github.com/go-tenon/tenon/contract"
 	"github.com/go-tenon/tenon/errorx"
 	"github.com/go-tenon/tenon/i18n"
 	"github.com/go-tenon/tenon/logging"
@@ -77,7 +78,7 @@ func (e *RemoteError) Error() string {
 //     （处理超过了时限）时同样满足 errors.Is(err, context.DeadlineExceeded)。结果不确定，只有幂等的端点可以直接重试。
 func Call[Out any](ctx context.Context, nc *nats.Conn, subject string, in any, opts ...CallOption) (Out, error) {
 	var out Out
-	body, err := json.Marshal(in)
+	body, err := contract.MarshalJSON(in)
 	if err != nil {
 		return out, errors.Wrapf(err, "natsrpc: encode request to %s", subject)
 	}

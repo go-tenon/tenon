@@ -5,7 +5,6 @@ import (
 	"maps"
 	"net/http"
 	"reflect"
-	"regexp"
 	"slices"
 	"strings"
 
@@ -62,9 +61,7 @@ type Action struct {
 	When map[string][]string `json:"when,omitempty"`
 }
 
-var resourceName = regexp.MustCompile(`^[a-z][a-z0-9]*(-[a-z0-9]+)*$`)
-
-// Resource 声明一个资源，写入 OpenAPI 文档的 x-tenon-resources。引用的接口必须已经用 Register 登记；
+// Resource 声明一个资源的后台页面：写入 OpenAPI 文档的 x-tenon-resources。引用的接口必须已经用 Register 登记；
 // 名称重复、接口不存在或形式不符、字段不存在时 panic，与 Register 一样在启动和生成代码时就报告错误。
 func (a *API) Resource(r Resource) {
 	if err := a.checkResource(&r); err != nil {
@@ -83,7 +80,7 @@ func (a *API) Resources() []Resource { return slices.Clone(a.resources) }
 
 // checkResource 检查 r 引用的接口和字段，补全默认的列、表单字段和 Key。
 func (a *API) checkResource(r *Resource) error {
-	if !resourceName.MatchString(r.Name) {
+	if !operationID.MatchString(r.Name) {
 		return fmt.Errorf("name must be kebab-case, e.g. article")
 	}
 	if slices.ContainsFunc(a.resources, func(x Resource) bool { return x.Name == r.Name }) {
@@ -143,7 +140,7 @@ func (a *API) checkResource(r *Resource) error {
 
 	keyed := []struct{ id, method string }{{r.Get, http.MethodGet}, {r.Update, ""}, {r.Delete, http.MethodDelete}}
 	for _, act := range r.Actions {
-		if !resourceName.MatchString(act.Name) {
+		if !operationID.MatchString(act.Name) {
 			return fmt.Errorf("action name %q must be kebab-case", act.Name)
 		}
 		if act.Operation == "" {
@@ -250,7 +247,7 @@ func checkFieldMap(what string, m map[string]string, known []string) error {
 func (a *API) checkRefs(refs map[string]string, schemas map[string][]*huma.Schema, where string) error {
 	for _, field := range slices.Sorted(maps.Keys(refs)) {
 		target := refs[field]
-		if !resourceName.MatchString(target) {
+		if !operationID.MatchString(target) {
 			return fmt.Errorf("ref %q: target resource %q must be kebab-case", field, target)
 		}
 		list, ok := schemas[field]

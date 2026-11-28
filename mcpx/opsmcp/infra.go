@@ -143,7 +143,7 @@ func (k *kit) handleQueueStatus(ctx context.Context, _ queueStatusArgs) (queueSt
 	if k.queueDB != nil {
 		st, err := queue.ReadStatus(ctx, k.queueDB)
 		if err != nil {
-			return queueStatusResult{}, ErrQueryFailed.Wrap(err, errorx.Public("reason", err.Error()))
+			return queueStatusResult{}, queryErr(err)
 		}
 		ob := &queueOutboxSummary{Pending: st.Pending, Deferred: st.Deferred}
 		if !st.OldestPending.IsZero() {
@@ -153,7 +153,7 @@ func (k *kit) handleQueueStatus(ctx context.Context, _ queueStatusArgs) (queueSt
 
 		counts, err := queue.NewFailedJobs(k.queueDB).Counts(ctx)
 		if err != nil {
-			return queueStatusResult{}, ErrQueryFailed.Wrap(err, errorx.Public("reason", err.Error()))
+			return queueStatusResult{}, queryErr(err)
 		}
 		res.FailedCounts = make([]queueFailedCount, 0, len(counts))
 		for _, c := range counts {
@@ -217,22 +217,18 @@ func (k *kit) handleQueueFailed(ctx context.Context, in queueFailedArgs) (queueF
 		Offset: max(in.Offset, 0),
 	})
 	if err != nil {
-		return queueFailedResult{}, ErrQueryFailed.Wrap(err, errorx.Public("reason", err.Error()))
+		return queueFailedResult{}, queryErr(err)
 	}
 	out := make([]queueFailedItem, 0, len(jobs))
 	for _, j := range jobs {
-		payload := string(j.Payload)
-		if !utf8.Valid(j.Payload) {
-			payload = "<binary payload>"
-		}
 		out = append(out, queueFailedItem{
 			ID:       j.ID.String(),
 			Topic:    j.Topic,
 			Attempts: j.Attempts,
 			FailedAt: j.FailedAt.UTC().Format(time.RFC3339),
 			Error:    truncateString(j.Error, k.maxCellLen*2),
-			Payload:  truncateString(payload, k.maxCellLen),
-			Metadata: j.Metadata,
+			Payload:  k.redactPayload(j.Payload),
+			Metadata: k.redactMetadata(j.Metadata),
 		})
 	}
 	return queueFailedResult{Jobs: out}, nil
@@ -263,7 +259,7 @@ func (k *kit) registerSchedule(srv *mcpx.Server) {
 		k.audit(ctx, "ops_schedule_status")
 		states, err := k.schedule.States(ctx)
 		if err != nil {
-			return scheduleStatusResult{}, ErrQueryFailed.Wrap(err, errorx.Public("reason", err.Error()))
+			return scheduleStatusResult{}, queryErr(err)
 		}
 		names := make([]string, 0, len(states))
 		for name := range states {
@@ -369,7 +365,7 @@ func (k *kit) handleRedisInfo(ctx context.Context, in redisInfoArgs) (redisInfoR
 	defer cancel()
 	raw, err := k.rdb.Info(rctx, sections...).Result()
 	if err != nil {
-		return redisInfoResult{}, ErrQueryFailed.Wrap(err, errorx.Public("reason", err.Error()))
+		return redisInfoResult{}, queryErr(err)
 	}
 	parsed := parseRedisInfo(raw)
 	return redisInfoResult{Sections: parsed}, nil
@@ -425,16 +421,16 @@ func (k *kit) handleRedisScan(ctx context.Context, in redisScanArgs) (redisScanR
 	for round := 0; round < maxRedisScanRounds; round++ {
 		keys, next, err := k.rdb.Scan(rctx, cursor, pattern, 100).Result()
 		if err != nil {
-			return redisScanResult{}, ErrQueryFailed.Wrap(err, errorx.Public("reason", err.Error()))
+			return redisScanResult{}, queryErr(err)
 		}
-		for _, key := range keys {
+		for i, key := range keys {
 			if seen[key] {
 				continue
 			}
 			seen[key] = true
 			found = append(found, key)
 			if len(found) >= limit {
-				truncated = next != 0 || len(keys) > len(found)
+				truncated = next != 0 || i+1 < len(keys)
 				break
 			}
 		}
@@ -461,7 +457,7 @@ func (k *kit) handleRedisScan(ctx context.Context, in redisScanArgs) (redisScanR
 			ttlCmds[i] = pipe.TTL(rctx, key)
 		}
 		if _, err := pipe.Exec(rctx); err != nil && err != redis.Nil {
-			return redisScanResult{}, ErrQueryFailed.Wrap(err, errorx.Public("reason", err.Error()))
+			return redisScanResult{}, queryErr(err)
 		}
 		for i, key := range found {
 			items[i] = redisKeySummary{
@@ -487,14 +483,14 @@ func (k *kit) handleRedisGet(ctx context.Context, in redisGetArgs) (redisGetResu
 
 	keyType, err := k.rdb.Type(rctx, key).Result()
 	if err != nil {
-		return redisGetResult{}, ErrQueryFailed.Wrap(err, errorx.Public("reason", err.Error()))
+		return redisGetResult{}, queryErr(err)
 	}
 	if keyType == "none" {
 		return redisGetResult{Key: key, Exists: false}, nil
 	}
 	ttl, err := k.rdb.TTL(rctx, key).Result()
 	if err != nil {
-		return redisGetResult{}, ErrQueryFailed.Wrap(err, errorx.Public("reason", err.Error()))
+		return redisGetResult{}, queryErr(err)
 	}
 	res := redisGetResult{
 		Key:        key,
@@ -512,7 +508,12 @@ func (k *kit) handleRedisGet(ctx context.Context, in redisGetArgs) (redisGetResu
 	case "string":
 		val, err := k.rdb.Get(rctx, key).Result()
 		if err != nil && err != redis.Nil {
-			return redisGetResult{}, ErrQueryFailed.Wrap(err, errorx.Public("reason", err.Error()))
+			return redisGetResult{}, queryErr(err)
+		}
+		if isSensitiveValue(val) {
+			res.Redacted = true
+			res.Value = redactedValue
+			return res, nil
 		}
 		truncated := utf8.RuneCountInString(val) > k.maxCellLen
 		res.Value = truncateString(val, k.maxCellLen)
@@ -520,12 +521,12 @@ func (k *kit) handleRedisGet(ctx context.Context, in redisGetArgs) (redisGetResu
 	case "hash":
 		vals, cursor, err := k.rdb.HScan(rctx, key, 0, "*", maxRedisCollectionItems).Result()
 		if err != nil {
-			return redisGetResult{}, ErrQueryFailed.Wrap(err, errorx.Public("reason", err.Error()))
+			return redisGetResult{}, queryErr(err)
 		}
 		m := make(map[string]string, len(vals)/2)
 		for i := 0; i+1 < len(vals); i += 2 {
 			f, v := vals[i], vals[i+1]
-			if matchesAny(f, k.redactColumns) {
+			if matchesAny(f, k.redactColumns) || isSensitiveValue(v) {
 				m[f] = redactedValue
 			} else {
 				m[f] = truncateString(v, k.maxCellLen)
@@ -536,30 +537,38 @@ func (k *kit) handleRedisGet(ctx context.Context, in redisGetArgs) (redisGetResu
 	case "list":
 		items, err := k.rdb.LRange(rctx, key, 0, maxRedisCollectionItems).Result()
 		if err != nil {
-			return redisGetResult{}, ErrQueryFailed.Wrap(err, errorx.Public("reason", err.Error()))
+			return redisGetResult{}, queryErr(err)
 		}
 		if len(items) > maxRedisCollectionItems {
 			items = items[:maxRedisCollectionItems]
 			res.Truncated = true
 		}
 		for i := range items {
-			items[i] = truncateString(items[i], k.maxCellLen)
+			if isSensitiveValue(items[i]) {
+				items[i] = redactedValue
+			} else {
+				items[i] = truncateString(items[i], k.maxCellLen)
+			}
 		}
 		res.Value = items
 	case "set":
 		items, cursor, err := k.rdb.SScan(rctx, key, 0, "*", maxRedisCollectionItems).Result()
 		if err != nil {
-			return redisGetResult{}, ErrQueryFailed.Wrap(err, errorx.Public("reason", err.Error()))
+			return redisGetResult{}, queryErr(err)
 		}
 		for i := range items {
-			items[i] = truncateString(items[i], k.maxCellLen)
+			if isSensitiveValue(items[i]) {
+				items[i] = redactedValue
+			} else {
+				items[i] = truncateString(items[i], k.maxCellLen)
+			}
 		}
 		res.Value = items
 		res.Truncated = cursor != 0
 	case "zset":
 		items, err := k.rdb.ZRangeWithScores(rctx, key, 0, maxRedisCollectionItems).Result()
 		if err != nil {
-			return redisGetResult{}, ErrQueryFailed.Wrap(err, errorx.Public("reason", err.Error()))
+			return redisGetResult{}, queryErr(err)
 		}
 		if len(items) > maxRedisCollectionItems {
 			items = items[:maxRedisCollectionItems]
@@ -571,7 +580,13 @@ func (k *kit) handleRedisGet(ctx context.Context, in redisGetArgs) (redisGetResu
 		}
 		out := make([]zItem, 0, len(items))
 		for _, it := range items {
-			out = append(out, zItem{Member: truncateString(toString(it.Member), k.maxCellLen), Score: it.Score})
+			member := toString(it.Member)
+			if isSensitiveValue(member) {
+				member = redactedValue
+			} else {
+				member = truncateString(member, k.maxCellLen)
+			}
+			out = append(out, zItem{Member: member, Score: it.Score})
 		}
 		res.Value = out
 	default:
@@ -686,14 +701,14 @@ func (k *kit) handleNATSStatus(ctx context.Context, in natsStatusArgs) (natsStat
 		res.Streams = append(res.Streams, item)
 	}
 	if err := lister.Err(); err != nil {
-		return natsStatusResult{}, ErrQueryFailed.Wrap(err, errorx.Public("reason", err.Error()))
+		return natsStatusResult{}, queryErr(err)
 	}
 	slices.SortFunc(res.Streams, func(a, b natsStreamSummary) int { return strings.Compare(a.Name, b.Name) })
 
 	if streamFilter != "" {
 		st, err := js.Stream(nctx, streamFilter)
 		if err != nil {
-			return natsStatusResult{}, ErrQueryFailed.Wrap(err, errorx.Public("reason", err.Error()))
+			return natsStatusResult{}, queryErr(err)
 		}
 		cl := st.ListConsumers(nctx)
 		for ci := range cl.Info() {
@@ -708,7 +723,7 @@ func (k *kit) handleNATSStatus(ctx context.Context, in natsStatusArgs) (natsStat
 			})
 		}
 		if err := cl.Err(); err != nil {
-			return natsStatusResult{}, ErrQueryFailed.Wrap(err, errorx.Public("reason", err.Error()))
+			return natsStatusResult{}, queryErr(err)
 		}
 		slices.SortFunc(res.Consumers, func(a, b natsConsumerSummary) int { return strings.Compare(a.Name, b.Name) })
 	}
