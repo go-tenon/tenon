@@ -21,24 +21,21 @@ type Part struct {
 	Start func(d *Daemon) (run func(context.Context) error, err error)
 }
 
-// AllParts 是 serve 中表示全部部分的名字：serve all 与不带参数的 serve 相同，方便在 systemd 的模板单元中使用。
-const AllParts = "all"
-
-// Serve 构造 serve 命令，运行常驻进程。进程只有两种形态：不带参数（或者 AllParts）时运行 parts 中全部不是 Standalone 的部分，
-// 带一个名字时只运行这一个部分，例如 serve worker。
+// Serve 构造 serve 命令，运行常驻进程：不带参数时运行 parts 中全部不是 Standalone 的部分，
+// 带参数时在一个进程中运行指定的部分，例如 serve worker 或 serve worker scheduler。
 //
-// 执行时加载配置，用 open 打开各部分共用的资源，再用打开的资源调用 parts，按顺序调用选中部分的 Start；
+// 执行时加载配置，用 open 打开各部分共用的资源，再用打开的资源调用 parts，按声明顺序调用选中部分的 Start；
 // 全部装配成功后用 Daemon.Run 同时运行它们，直到收到停止信号，最后按相反顺序关闭 open 登记的资源。
 // 任何一个部分装配失败时，没有部分开始运行。
 //
 // 构造命令时，parts 收到指向零值 D 的指针，只用来列出部分的名字和说明，所以 parts 中只取方法值，不使用依赖。
-// 名字为空、重复、含空白或者是 AllParts，以及 Start 为 nil 时 panic。
+// 名字为空、重复、含空白，以及 Start 为 nil 时 panic。
 func Serve[C, D any](open func(ctx context.Context, cfg C, stack *cleanup.Stack) (*D, error), parts func(*D) []Part) *cobra.Command {
 	declared := parts(new(D))
 	names := make([]string, 0, len(declared))
 	var list strings.Builder
 	for _, p := range declared {
-		if p.Name == "" || p.Name == AllParts || strings.ContainsAny(p.Name, " \t") || slices.Contains(names, p.Name) || p.Start == nil {
+		if p.Name == "" || strings.ContainsAny(p.Name, " \t") || slices.Contains(names, p.Name) || p.Start == nil {
 			panic(fmt.Sprintf("command: invalid or duplicate part %q", p.Name))
 		}
 		names = append(names, p.Name)
@@ -49,19 +46,23 @@ func Serve[C, D any](open func(ctx context.Context, cfg C, stack *cleanup.Stack)
 		fmt.Fprintf(&list, "\n  %-12s %s", p.Name, short)
 	}
 	cmd := &cobra.Command{
-		Use:   "serve [part]",
-		Short: "运行常驻进程：不带参数时运行全部部分，带参数时只运行这一个部分",
-		Long:  "运行常驻进程：不带参数（或者 all）时运行全部部分，带参数时只运行这一个部分。\n\n部分：" + list.String(),
+		Use:   "serve [part...]",
+		Short: "运行常驻进程：不带参数时运行全部部分，带参数时只运行指定的部分",
+		Long:  "运行常驻进程：不带参数时运行全部非 Standalone 部分，带参数时在一个进程中运行指定的部分。\n\n部分：" + list.String(),
 		Args: func(_ *cobra.Command, args []string) error {
-			switch {
-			case len(args) > 1:
-				return AsExitError(ExitUsage, errors.Newf("serve runs all parts or exactly one, got %d", len(args)))
-			case len(args) == 1 && args[0] != AllParts && !slices.Contains(names, args[0]):
-				return AsExitError(ExitUsage, errors.Newf("unknown part %q, want one of %s", args[0], strings.Join(names, ", ")))
+			seen := make(map[string]bool, len(args))
+			for _, arg := range args {
+				if !slices.Contains(names, arg) {
+					return AsExitError(ExitUsage, errors.Newf("unknown part %q, want one of %s", arg, strings.Join(names, ", ")))
+				}
+				if seen[arg] {
+					return AsExitError(ExitUsage, errors.Newf("duplicate part %q", arg))
+				}
+				seen[arg] = true
 			}
 			return nil
 		},
-		ValidArgs: append(slices.Clone(names), AllParts),
+		ValidArgs: slices.Clone(names),
 		RunE: func(cmd *cobra.Command, args []string) (err error) {
 			cfg, err := LoadConfig[C](cmd)
 			if err != nil {
@@ -80,19 +81,19 @@ func Serve[C, D any](open func(ctx context.Context, cfg C, stack *cleanup.Stack)
 				return err
 			}
 
-			// 选出要运行的部分：点名的那一个，或者全部不是 Standalone 的部分。
-			name := AllParts
-			if len(args) == 1 {
-				name = args[0]
+			// 选出要运行的部分：带参数时运行指定的部分，否则运行全部非 Standalone 的部分。
+			wanted := make(map[string]bool, len(args))
+			for _, arg := range args {
+				wanted[arg] = true
 			}
 			var selected []Part
 			for _, p := range parts(deps) {
-				if p.Name == name || (name == AllParts && !p.Standalone) {
+				if (len(args) == 0 && !p.Standalone) || wanted[p.Name] {
 					selected = append(selected, p)
 				}
 			}
 			if len(selected) == 0 {
-				return errors.Newf("command: serve %s: no part to run", name)
+				return errors.Newf("command: serve: no part to run")
 			}
 
 			// 先装配全部部分，再同时运行：端口被占用这类错误在任何部分开始运行之前返回。

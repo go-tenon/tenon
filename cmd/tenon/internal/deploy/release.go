@@ -85,14 +85,13 @@ type BatchDeployReport struct {
 	Targets []*DeployReport `json:"targets"` // 按顺序执行的各目标发布报告
 }
 
-// HostSwitchInfo 记录单台主机的切换详情（含声明式清理掉的孤儿 unit 与切换方式）。
+// HostSwitchInfo 记录单台主机的切换详情。
 type HostSwitchInfo struct {
-	Addr         string   `json:"addr"`                    // 主机地址
-	Roles        []string `json:"roles"`                   // 承担的角色
-	Parts        []string `json:"parts"`                   // 期望运行的 parts
-	Action       string   `json:"action,omitempty"`        // reload / restart / start / unchanged
-	RemovedUnits []string `json:"removed_units,omitempty"` // 声明式对账时停用并禁用的旧 unit
-	Status       string   `json:"status"`                  // planned / active / skipped
+	Addr   string   `json:"addr"`             // 主机地址
+	Role   string   `json:"role,omitempty"`   // 承担的角色
+	Parts  []string `json:"parts,omitempty"`  // 运行的服务部分；为空表示完整 serve
+	Action string   `json:"action,omitempty"` // reload / restart / start / unchanged
+	Status string   `json:"status"`           // planned / active / skipped
 }
 
 // preparedBinary 是多目标发布中按架构缓存的已构建或已下载二进制。
@@ -135,7 +134,7 @@ func Plan(ctx context.Context, t Target, opts ReleaseOptions) (*DeployReport, er
 // Deploy 执行单个目标实例的完整零停机发布流水线：
 // Git 工作区校验与架构并发探测 → 本地构建或从 GitHub Release 拉取 → 会话级 flock 加锁 →
 // 内容寻址去重上传（gzip 流式）与 No-op 检测 → 全机并行 config check → 单节点 migrate up → doctor →
-// 按波次切换（自动识别 unit/drop-in 变更走 restart，其余走 tableflip reload）→ 清理旧 release 与无引用 artifacts。
+// 按波次切换（自动识别 unit 变更走 restart，其余走 tableflip reload）→ 清理旧 release 与无引用 artifacts。
 func Deploy(ctx context.Context, r Runner, t Target, opts ReleaseOptions, out, errOut io.Writer) (*DeployReport, error) {
 	return deployOne(ctx, r, t, opts, nil, out, errOut)
 }
@@ -420,7 +419,7 @@ func deployOne(ctx context.Context, r Runner, t Target, opts ReleaseOptions, pre
 			for _, h := range t.Hosts {
 				hosts = append(hosts, HostSwitchInfo{
 					Addr:   h.Addr,
-					Roles:  h.Roles,
+					Role:   h.Role,
 					Parts:  h.Parts,
 					Action: "unchanged",
 					Status: "skipped",
@@ -678,7 +677,7 @@ func DeployConfig(ctx context.Context, r Runner, t Target, opts ConfigReleaseOpt
 			for _, h := range t.Hosts {
 				hosts = append(hosts, HostSwitchInfo{
 					Addr:   h.Addr,
-					Roles:  h.Roles,
+					Role:   h.Role,
 					Parts:  h.Parts,
 					Action: "unchanged",
 					Status: "skipped",
@@ -807,7 +806,7 @@ func plannedHosts(t Target) []HostSwitchInfo {
 	for _, h := range t.Hosts {
 		hosts = append(hosts, HostSwitchInfo{
 			Addr:   h.Addr,
-			Roles:  h.Roles,
+			Role:   h.Role,
 			Parts:  h.Parts,
 			Status: "planned",
 		})
@@ -848,7 +847,11 @@ func printPlan(out io.Writer, plan *DeployReport) {
 		fmt.Fprintf(out, "[dry-run] 波次 %d (%s, max_parallel=%d): %s\n", i+1, w.Name, w.MaxParallel, strings.Join(w.Hosts, ", "))
 	}
 	for _, h := range plan.Hosts {
-		fmt.Fprintf(out, "[dry-run]   - %s (roles: %s; parts: %s)\n", h.Addr, strings.Join(h.Roles, ","), strings.Join(h.Parts, ","))
+		if h.Role != "" {
+			fmt.Fprintf(out, "[dry-run]   - %s (role: %s; serve %s)\n", h.Addr, h.Role, strings.Join(h.Parts, " "))
+		} else {
+			fmt.Fprintf(out, "[dry-run]   - %s (serve)\n", h.Addr)
+		}
 	}
 }
 
@@ -896,11 +899,10 @@ func clusterMatchesDesired(t Target, manifests map[string]*Manifest, binSum, cfg
 	return true
 }
 
-// checkAnyRuntimeChanged 并发检查任意目标主机的 systemd 模板 unit、drop-in 或运维包装脚本是否与期望内容存在差异。
+// checkAnyRuntimeChanged 并发检查任意目标主机的 systemd unit 或运维包装脚本是否与期望内容存在差异。
 func checkAnyRuntimeChanged(ctx context.Context, r Runner, t Target) (bool, error) {
-	unitContent := RenderUnit(t)
 	wrapperContent := RenderWrapper(t)
-	unitPath := TemplateUnitPath(t.Instance)
+	unitPath := UnitPath(t.Instance)
 	wrapperPath := WrapperPath(t.Instance)
 
 	var mu sync.Mutex
@@ -908,7 +910,7 @@ func checkAnyRuntimeChanged(ctx context.Context, r Runner, t Target) (bool, erro
 	g, gctx := errgroup.WithContext(ctx)
 	for _, h := range t.Hosts {
 		g.Go(func() error {
-			uDiff, err := remoteFileDiffers(gctx, r, h, unitPath, unitContent)
+			uDiff, err := remoteFileDiffers(gctx, r, h, unitPath, RenderUnit(t, h))
 			if err != nil {
 				return err
 			}
@@ -926,34 +928,6 @@ func checkAnyRuntimeChanged(ctx context.Context, r Runner, t Target) (bool, erro
 				mu.Lock()
 				changed = true
 				mu.Unlock()
-				return nil
-			}
-			for _, part := range h.Parts {
-				dp := DropInPath(t.Instance, part)
-				di := h.DropIns[part]
-				if di.Empty() {
-					res, err := RunCapture(gctx, r, h, fmt.Sprintf("if sudo test -f %s; then echo exists; fi", shellQuote(dp)))
-					if err != nil {
-						return err
-					}
-					if strings.TrimSpace(res) == "exists" {
-						mu.Lock()
-						changed = true
-						mu.Unlock()
-						return nil
-					}
-					continue
-				}
-				dDiff, err := remoteFileDiffers(gctx, r, h, dp, RenderDropIn(di))
-				if err != nil {
-					return err
-				}
-				if dDiff {
-					mu.Lock()
-					changed = true
-					mu.Unlock()
-					return nil
-				}
 			}
 			return nil
 		})
@@ -1153,18 +1127,17 @@ func rolloutWaves(ctx context.Context, r Runner, t Target, waves []Wave, release
 				return nil, switchedAddrs, fmt.Errorf("deploy: unknown host %q in wave %q", addr, w.Name)
 			}
 			g.Go(func() error {
-				action, removed, err := switchHost(gctx, r, t, h, releaseID, hasConfig, hist, out, errOut)
+				action, err := switchHost(gctx, r, t, h, releaseID, hasConfig, hist, out, errOut)
 				if err != nil {
 					return err
 				}
 				mu.Lock()
 				results[h.Addr] = HostSwitchInfo{
-					Addr:         h.Addr,
-					Roles:        h.Roles,
-					Parts:        h.Parts,
-					Action:       action,
-					RemovedUnits: removed,
-					Status:       "active",
+					Addr:   h.Addr,
+					Role:   h.Role,
+					Parts:  h.Parts,
+					Action: action,
+					Status: "active",
 				}
 				switchedAddrs = append(switchedAddrs, h.Addr)
 				mu.Unlock()
@@ -1202,7 +1175,7 @@ func autoRollbackHosts(ctx context.Context, r Runner, t Target, addrs []string, 
 		}
 		hasCfgRaw, _ := RunCapture(rbCtx, r, h, fmt.Sprintf("if test -d %s; then echo yes; fi", shellQuote(path.Join(relDir, "config"))))
 		hasCfg := strings.TrimSpace(hasCfgRaw) == "yes"
-		if _, _, err := switchHost(rbCtx, r, t, h, fromRelease, hasCfg, hist, out, errOut); err != nil {
+		if _, err := switchHost(rbCtx, r, t, h, fromRelease, hasCfg, hist, out, errOut); err != nil {
 			fmt.Fprintf(errOut, "[%s] 自动回退失败: %v\n", h.Addr, err)
 		} else {
 			fmt.Fprintf(out, "[%s] 已自动回退到 #%d\n", h.Addr, fromRelease)
@@ -1429,33 +1402,28 @@ func remoteHasSubcommand(ctx context.Context, r Runner, host Host, remoteBin, su
 	return strings.TrimSpace(out) == "yes", nil
 }
 
-// switchHost 将单台主机原子切换到 releaseID 对应的二进制与配置，同步 unit/drop-in/wrapper，
-// 清理孤儿 unit，自动按变更类型执行 reload 或 restart，记录历史并校验入口 health。
-func switchHost(ctx context.Context, r Runner, t Target, h Host, releaseID int, hasConfig bool, hist HistoryEntry, out, errOut io.Writer) (string, []string, error) {
+// switchHost 将单台主机原子切换到 releaseID 对应的二进制与配置，同步自包含的 systemd unit 与 wrapper，
+// 自动按变更类型对单个 <instance>.service 执行 reload 或 restart，记录历史并校验入口 health。
+func switchHost(ctx context.Context, r Runner, t Target, h Host, releaseID int, hasConfig bool, hist HistoryEntry, out, errOut io.Writer) (string, error) {
 	relName := FormatReleaseID(releaseID)
 	releaseDir := path.Join(t.Dir, "releases", relName)
 	releaseBin := path.Join(releaseDir, t.Instance)
 	liveBin := path.Join(t.Dir, "bin", t.Instance)
 	liveBinNew := liveBin + ".new"
 
-	// 1. 幂等同步模板 unit、角色级 drop-in 与 /usr/local/bin/<instance> 运维包装脚本。
+	// 1. 幂等同步自包含 systemd unit 与 /usr/local/bin/<instance> 运维包装脚本。
 	unitUpdated, err := syncUnit(ctx, r, t, h)
 	if err != nil {
-		return "", nil, err
-	}
-	dropInUpdated, err := syncDropIns(ctx, r, t, h)
-	if err != nil {
-		return "", nil, err
+		return "", err
 	}
 	if _, err := syncWrapper(ctx, r, t, h); err != nil {
-		return "", nil, err
+		return "", err
 	}
-	needRestart := unitUpdated || dropInUpdated
 
 	// 2. 原子替换二进制（硬链+mv，兼顾 tableflip 的 /proc/self/exe）、config 软链与 current 软链，并追加 history.jsonl。
 	histLine, err := json.Marshal(hist)
 	if err != nil {
-		return "", nil, err
+		return "", err
 	}
 	var swap strings.Builder
 	fmt.Fprintf(&swap, "set -e\n")
@@ -1474,32 +1442,25 @@ func switchHost(ctx context.Context, r Runner, t Target, h Host, releaseID int, 
 	fmt.Fprintf(&swap, "printf '%%s\\n' %s | sudo tee -a %s >/dev/null\n",
 		shellQuote(string(histLine)), shellQuote(path.Join(t.Dir, "history.jsonl")))
 	if _, err := RunCapture(ctx, r, h, swap.String()); err != nil {
-		return "", nil, fmt.Errorf("[%s] 切换二进制与配置失败: %w", h.Addr, err)
+		return "", fmt.Errorf("[%s] 切换二进制与配置失败: %w", h.Addr, err)
 	}
 
-	// 3. 声明式对账：停用并禁用不再属于当前主机期望 parts 的旧 unit。
-	removed, err := reconcileOrphanUnits(ctx, r, t, h, out)
-	if err != nil {
-		return "", nil, err
-	}
-
-	// 4. 启动或切换期望的每个 unit：unit 或 drop-in 变更时自动执行 restart 使新参数/环境变量生效，其余执行零停机 reload。
+	// 3. 启动或切换 <instance>.service：unit 变更时自动执行 restart 使新参数/环境变量生效，其余执行零停机 reload。
 	action := "reload"
-	if needRestart {
+	if unitUpdated {
 		action = "restart"
 	}
-	for _, part := range h.Parts {
-		unit := UnitName(t.Instance, part)
-		var unitScript string
-		if needRestart {
-			unitScript = fmt.Sprintf(`set -e
+	unit := UnitName(t.Instance)
+	var unitScript string
+	if unitUpdated {
+		unitScript = fmt.Sprintf(`set -e
 if sudo systemctl is-active --quiet %s; then
   sudo systemctl restart %s
 else
   sudo systemctl enable --now %s
 fi`, shellQuote(unit), shellQuote(unit), shellQuote(unit))
-		} else {
-			unitScript = fmt.Sprintf(`set -e
+	} else {
+		unitScript = fmt.Sprintf(`set -e
 if sudo systemctl is-active --quiet %s; then
   sudo systemctl reload %s
   status=$(systemctl show -p StatusText --value %s)
@@ -1512,62 +1473,28 @@ if sudo systemctl is-active --quiet %s; then
 else
   sudo systemctl enable --now %s
 fi`, shellQuote(unit), shellQuote(unit), shellQuote(unit), shellQuote(unit))
-		}
-		if _, err := RunCapture(ctx, r, h, unitScript); err != nil {
-			_, _ = fmt.Fprintf(errOut, "[%s] %s 切换失败，最近日志：\n", h.Addr, unit)
-			_ = r.Run(ctx, h, fmt.Sprintf("sudo journalctl -u %s -n 30 --no-pager", shellQuote(unit)), nil, errOut, errOut)
-			return action, removed, fmt.Errorf("[%s] %s 启动或切换失败: %w", h.Addr, unit, err)
-		}
-		if needRestart {
-			fmt.Fprintf(out, "[%s] %s 已重启就绪（因 unit/drop-in 变更）\n", h.Addr, unit)
-		} else {
-			fmt.Fprintf(out, "[%s] %s 已热重载就绪\n", h.Addr, unit)
-		}
+	}
+	if _, err := RunCapture(ctx, r, h, unitScript); err != nil {
+		_, _ = fmt.Fprintf(errOut, "[%s] %s 切换失败，最近日志：\n", h.Addr, unit)
+		_ = r.Run(ctx, h, fmt.Sprintf("sudo journalctl -u %s -n 30 --no-pager", shellQuote(unit)), nil, errOut, errOut)
+		return action, fmt.Errorf("[%s] %s 启动或切换失败: %w", h.Addr, unit, err)
+	}
+	if unitUpdated {
+		fmt.Fprintf(out, "[%s] %s 已重启就绪（因 unit 变更）\n", h.Addr, unit)
+	} else {
+		fmt.Fprintf(out, "[%s] %s 已热重载就绪\n", h.Addr, unit)
 	}
 
-	// 5. 含入口服务的节点执行本机 health 检查确认 /livez 通过。
+	// 4. 含入口服务的节点执行本机 health 检查确认 /livez 通过。
 	if h.HasHTTP() {
 		hasHealth, err := remoteHasSubcommand(ctx, r, h, liveBin, "health")
 		if err == nil && hasHealth {
 			if _, err := RunCapture(ctx, r, h, systemdRunCommand(t, t.Dir, liveBin, "health")); err != nil {
-				return action, removed, fmt.Errorf("[%s] health 检查失败: %w", h.Addr, err)
+				return action, fmt.Errorf("[%s] health 检查失败: %w", h.Addr, err)
 			}
 		}
 	}
-	return action, removed, nil
-}
-
-// reconcileOrphanUnits 查询主机上当前运行中或已启用的 <instance>@*.service，停止并禁用不在期望列表中的旧 unit。
-func reconcileOrphanUnits(ctx context.Context, r Runner, t Target, h Host, out io.Writer) ([]string, error) {
-	pattern := t.Instance + "@*.service"
-	listCmd := fmt.Sprintf("systemctl list-units %s --state=active,activating,failed --plain --no-legend 2>/dev/null | awk '{print $1}'", shellQuote(pattern))
-	raw, err := RunCapture(ctx, r, h, listCmd)
-	if err != nil {
-		return nil, fmt.Errorf("[%s] 查询运行中 unit 失败: %w", h.Addr, err)
-	}
-	desired := make(map[string]bool, len(h.Parts))
-	for _, p := range h.Parts {
-		desired[UnitName(t.Instance, p)] = true
-	}
-	var orphans []string
-	prefix := t.Instance + "@"
-	for line := range strings.Lines(raw) {
-		unit := strings.TrimSpace(line)
-		if unit == "" || !strings.HasPrefix(unit, prefix) || !strings.HasSuffix(unit, ".service") {
-			continue
-		}
-		if !desired[unit] && !slices.Contains(orphans, unit) {
-			orphans = append(orphans, unit)
-		}
-	}
-	slices.Sort(orphans)
-	for _, unit := range orphans {
-		fmt.Fprintf(out, "[%s] 停用已移除的旧服务 %s...\n", h.Addr, unit)
-		if _, err := RunCapture(ctx, r, h, "sudo systemctl disable --now "+shellQuote(unit)); err != nil {
-			return orphans, fmt.Errorf("[%s] 停用旧服务 %s 失败: %w", h.Addr, unit, err)
-		}
-	}
-	return orphans, nil
+	return action, nil
 }
 
 // pruneCluster 并行清理全部主机上超出 keep_releases 的历史发布目录，并回收不再被引用的 artifacts 二进制对象。

@@ -226,7 +226,7 @@ func deployCommand() *cobra.Command {
 	var setupDryRun bool
 	setupCmd := &cobra.Command{
 		Use:   "setup",
-		Short: "幂等初始化目标主机：检查环境、建系统用户与目录、写入按实例隔离的 systemd 模板 unit 与运维入口",
+		Short: "幂等初始化目标主机：检查环境、建系统用户与目录、写入按实例隔离的 systemd unit 与运维入口",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			cfg, target, err := loadSingleTarget()
@@ -364,7 +364,6 @@ func deployCommand() *cobra.Command {
 	}
 	logsCmd.Flags().StringVar(&logsOpts.Role, "role", "", "按角色筛选主机，多台主机自动并发汇流并带主机前缀")
 	logsCmd.Flags().StringVar(&logsOpts.Host, "host", "", "只查看指定主机，留空时汇流全部匹配主机")
-	logsCmd.Flags().StringVar(&logsOpts.Part, "part", "", "指定服务部分（如 http），留空查看全部部分")
 	logsCmd.Flags().IntVarP(&logsOpts.Lines, "lines", "n", 100, "每台主机显示最近的行数")
 	logsCmd.Flags().StringVar(&logsOpts.Since, "since", "", "时间范围，传给 journalctl --since（例如 10m、1h）")
 	logsCmd.Flags().StringVar(&logsOpts.Contains, "contains", "", "只保留包含该文字的行（例如 ERR 或请求 ID）")
