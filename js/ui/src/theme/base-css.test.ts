@@ -3,9 +3,9 @@ import { dirname, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import { describe, expect, it } from "vitest"
 
-const srcDir = dirname(fileURLToPath(import.meta.url))
-const baseCss = readFileSync(resolve(srcDir, "base.css"), "utf8")
-const stylesCss = readFileSync(resolve(srcDir, "styles.css"), "utf8")
+const uiSrcDir = resolve(dirname(fileURLToPath(import.meta.url)), "..")
+const baseCss = readFileSync(resolve(uiSrcDir, "base.css"), "utf8")
+const stylesCss = readFileSync(resolve(uiSrcDir, "styles.css"), "utf8")
 
 const CORE_SELECTORS = [
   ".tn-site",
