@@ -213,25 +213,39 @@ func (r *Realm) CheckTwoFactor(ctx context.Context, ref identity.Ref, code strin
 	if err := r.check(ref); err != nil {
 		return "", err
 	}
-	method, reset, err := r.checkTwoFactor(ctx, r.db, ref.ID, code)
+	key, err := r.allowTwoFactor(ctx, ref.ID)
 	if err != nil {
 		return "", err
 	}
-	return method, reset()
+	method, err := r.verifyTwoFactor(ctx, r.db, ref.ID, code)
+	if err != nil {
+		return "", err
+	}
+	return method, r.opts.Attempts.Reset(ctx, key)
 }
 
-// checkTwoFactor 在 db 上校验 TOTP 验证码或恢复码，返回用到的方式（MethodTOTP 或 MethodRecovery）和成功后用于清零限流的函数。
-func (r *Realm) checkTwoFactor(ctx context.Context, db bun.IDB, subjectID, code string) (string, func() error, error) {
-	key := string(r.opts.Type) + "|two_factor|" + subjectID
+// twoFactorLimitKey 返回 subjectID 的二次验证尝试限流键。
+func (r *Realm) twoFactorLimitKey(subjectID string) string {
+	return string(r.opts.Type) + "|two_factor|" + subjectID
+}
+
+// allowTwoFactor 消耗 subjectID 的一次二次验证尝试次数，返回限流键；超出限制时返回 ratelimit.ErrExceeded。
+func (r *Realm) allowTwoFactor(ctx context.Context, subjectID string) (string, error) {
+	key := r.twoFactorLimitKey(subjectID)
 	if err := r.opts.Attempts.Allow(ctx, key); err != nil {
-		return "", nil, err
+		return "", err
 	}
+	return key, nil
+}
+
+// verifyTwoFactor 在 db 上校验 TOTP 验证码或恢复码，返回用到的方式（MethodTOTP 或 MethodRecovery）。
+func (r *Realm) verifyTwoFactor(ctx context.Context, db bun.IDB, subjectID, code string) (string, error) {
 	row, err := r.twoFactor(ctx, db, subjectID)
 	if err != nil {
-		return "", nil, err
+		return "", err
 	}
 	if row == nil || row.ConfirmedAt.IsZero() {
-		return "", nil, ErrTwoFactorDisabled.New()
+		return "", ErrTwoFactorDisabled.New()
 	}
 	method := MethodTOTP
 	ok, err := r.useTOTP(ctx, db, row, code)
@@ -240,43 +254,55 @@ func (r *Realm) checkTwoFactor(ctx context.Context, db bun.IDB, subjectID, code 
 		ok, err = r.useRecoveryCode(ctx, db, subjectID, code)
 	}
 	if err != nil {
-		return "", nil, err
+		return "", err
 	}
 	if !ok {
-		return "", nil, ErrInvalidCode.New()
+		return "", ErrInvalidCode.New()
 	}
-	return method, func() error { return r.opts.Attempts.Reset(ctx, key) }, nil
+	return method, nil
+}
+
+// preparePending 校验待完成登录凭证并累计尝试次数，返回验证行和已通过的验证方式。
+func (r *Realm) preparePending(ctx context.Context, pending string, purpose Purpose) (*challengeRow, []string, error) {
+	c, err := r.proof(ctx, r.db, pending, purpose)
+	if err != nil {
+		return nil, nil, err
+	}
+	if err := r.attemptPending(ctx, c); err != nil {
+		return nil, nil, err
+	}
+	methods, err := c.methods()
+	if err != nil {
+		return nil, nil, err
+	}
+	return c, methods, nil
 }
 
 // TwoFactor 用 TOTP 验证码或恢复码完成等待二次验证的登录（Outcome.Pending），返回登录成功的主体。
 // 一次待完成的登录最多可以输错 5 次，之后需要重新登录；pending 无效、已过期或已用过时返回 ErrInvalidProof。
 // 校验二次验证码和完成待验证登录在同一个事务中执行，失败时不会提前消耗恢复码。
 func (r *Realm) TwoFactor(ctx context.Context, pending, code string) (Outcome, error) {
-	c, err := r.proof(ctx, r.db, pending, purposeTwoFactor)
+	c, methods, err := r.preparePending(ctx, pending, purposeTwoFactor)
 	if err != nil {
 		return Outcome{}, err
 	}
-	if err := r.attemptPending(ctx, c); err != nil {
-		return Outcome{}, err
-	}
-	methods, err := c.methods()
+	key, err := r.allowTwoFactor(ctx, c.SubjectID)
 	if err != nil {
 		return Outcome{}, err
 	}
 	var method string
-	var reset func() error
 	err = r.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
-		var checkErr error
-		method, reset, checkErr = r.checkTwoFactor(ctx, tx, c.SubjectID, code)
-		if checkErr != nil {
-			return checkErr
+		var verifyErr error
+		method, verifyErr = r.verifyTwoFactor(ctx, tx, c.SubjectID, code)
+		if verifyErr != nil {
+			return verifyErr
 		}
 		return r.complete(ctx, tx, c)
 	})
 	if err != nil {
 		return Outcome{}, err
 	}
-	if err := reset(); err != nil {
+	if err := r.opts.Attempts.Reset(ctx, key); err != nil {
 		return Outcome{}, err
 	}
 	return r.signedIn(ctx, c.SubjectID, c.Tenant, append(methods, method)...)

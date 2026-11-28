@@ -80,6 +80,9 @@ type Service struct {
 
 // New 返回导出服务。ops 记录导出的状态和进度，files 保存导出的文件。
 func New(db *bun.DB, ops *operation.Service, files *filesystem.Service, opts ...Option) *Service {
+	if db == nil || ops == nil || files == nil {
+		panic("exports: nil dependency")
+	}
 	s := &Service{db: db, ops: ops, files: files}
 	for _, opt := range opts {
 		if opt != nil {
@@ -166,7 +169,7 @@ func (s *Service) readyExport(ctx context.Context, owner identity.Subject, id uu
 // load 读取导出的格式和文件，不存在时返回 nil。
 func (s *Service) load(ctx context.Context, id uuid.UUID) (*Export, error) {
 	exp := new(Export)
-	err := s.db.NewSelect().Model(exp).Where("operation_id = ?", id).Scan(ctx)
+	err := s.db.NewSelect().Model(exp).Where("operation_id = ?", id).Scan(database.Primary(ctx))
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -266,7 +269,7 @@ func (s *Service) export(ctx context.Context, r *operation.Run, exp *Export, wri
 	}
 	file, err := s.files.Upload(ctx, exp.Owner(), filesystem.FileInput{
 		Disk:        s.disk,
-		Filename:    strings.ReplaceAll(exp.Kind, ".", "-") + "-" + time.Now().Format("20060102") + "." + string(exp.Format),
+		Filename:    strings.ReplaceAll(exp.Kind, ".", "-") + "-" + time.Now().UTC().Format("20060102") + "." + string(exp.Format),
 		ContentType: exp.Format.ContentType(),
 		Size:        size,
 	}, tmp)

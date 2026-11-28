@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"io/fs"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -176,11 +177,33 @@ func New[T any](db bun.IDB, target string, opts ...Options) *Group[T] {
 // Target 返回该视图组对应的业务对象标识。
 func (g *Group[T]) Target() string { return g.target }
 
-// WithDB 返回使用 db（通常是 database.RunInTx 的事务）的副本，用于让视图写入与操作日志等业务操作在同一事务中提交。
+// WithDB 返回使用 db（通常是 database.RunInTx 的事务）的副本，用于让视图写入与操作日志等业务操作在同一事务中提交。db 为 nil 时 panic。
 func (g *Group[T]) WithDB(db bun.IDB) *Group[T] {
+	if db == nil {
+		panic("savedview: nil database")
+	}
 	cp := *g
 	cp.db = db
 	return &cp
+}
+
+// resolveScope 校验当前主体 sub 对作用域 scope 的写入权限，返回个人作用域的所有者与该作用域数量上限。
+func (g *Group[T]) resolveScope(sub identity.Subject, scope Scope) (identity.Ref, int, error) {
+	switch scope {
+	case ScopeShared:
+		if !g.CanManageShared(sub) {
+			return identity.Ref{}, 0, ErrForbidden.New()
+		}
+		return identity.Ref{}, g.maxShared, nil
+	case ScopePersonal:
+		owner := ownerOf(sub)
+		if owner.IsZero() {
+			return identity.Ref{}, 0, ErrForbidden.New()
+		}
+		return owner, g.maxPersonal, nil
+	default:
+		return identity.Ref{}, 0, ErrInvalidScope.New(errorx.Field("scope"))
+	}
 }
 
 // CanManageShared 报告主体 sub 是否有权创建、修改、删除或排序共享视图。
@@ -194,17 +217,14 @@ func (g *Group[T]) CanManageShared(sub identity.Subject) bool {
 
 // CanManage 报告主体 sub 是否有权修改或删除视图 v。
 func (g *Group[T]) CanManage(sub identity.Subject, v View[T]) bool {
-	if v.Scope == ScopeShared {
-		return g.CanManageShared(sub)
-	}
-	ref := ownerOf(sub)
-	return !ref.IsZero() && v.Owner == ref
+	return g.canManage(sub, v.Scope == ScopeShared, v.Owner)
 }
 
 // List 返回 sub 在其所在租户下可见的全部视图。scope 为空时返回共享与个人视图（共享在前，个人在后），
 // 传 ScopeShared 或 ScopePersonal 时只返回对应作用域；同作用域按 position、created_at、id 升序排列。
 func (g *Group[T]) List(ctx context.Context, sub identity.Subject, scope Scope) ([]View[T], error) {
-	q := g.db.NewSelect().Model((*row)(nil)).
+	var rows []row
+	q := g.db.NewSelect().Model(&rows).
 		Where("sv.tenant = ? AND sv.target = ?", sub.Tenant, g.target)
 	ref := ownerOf(sub)
 	switch scope {
@@ -224,8 +244,7 @@ func (g *Group[T]) List(ctx context.Context, sub identity.Subject, scope Scope) 
 	default:
 		return nil, ErrInvalidScope.New(errorx.Field("scope"))
 	}
-	var rows []row
-	err := q.Model(&rows).
+	err := q.
 		OrderExpr("(CASE WHEN sv.owner_id = '' THEN 0 ELSE 1 END) ASC, sv.position ASC, sv.created_at ASC, sv.id ASC").
 		Scan(ctx)
 	if err != nil {
@@ -255,21 +274,9 @@ func (g *Group[T]) Get(ctx context.Context, sub identity.Subject, id string) (Vi
 // Create 为 sub 在当前租户下新建一条共享或个人视图。
 // 共享视图校验 CanManageShared，个人视图要求非系统主体；名称去首尾空白并校验长度、上限和同作用域唯一性。
 func (g *Group[T]) Create(ctx context.Context, sub identity.Subject, in CreateInput[T]) (View[T], error) {
-	var owner identity.Ref
-	limit := g.maxShared
-	switch in.Scope {
-	case ScopeShared:
-		if !g.CanManageShared(sub) {
-			return View[T]{}, ErrForbidden.New()
-		}
-	case ScopePersonal:
-		owner = ownerOf(sub)
-		if owner.IsZero() {
-			return View[T]{}, ErrForbidden.New()
-		}
-		limit = g.maxPersonal
-	default:
-		return View[T]{}, ErrInvalidScope.New(errorx.Field("scope"))
+	owner, limit, err := g.resolveScope(sub, in.Scope)
+	if err != nil {
+		return View[T]{}, err
 	}
 
 	name, err := g.validateName(in.Name)
@@ -284,6 +291,10 @@ func (g *Group[T]) Create(ctx context.Context, sub identity.Subject, in CreateIn
 	creator := ownerOf(sub)
 	var inserted *row
 	err = database.RunInTx(ctx, g.db, nil, func(ctx context.Context, tx database.Tx) error {
+		lockKey := "savedview:" + lengthPrefixed(sub.Tenant, g.target, string(owner.Type), owner.ID)
+		if _, err := tx.NewRaw("SELECT pg_advisory_xact_lock(hashtextextended(?, 0))", lockKey).Exec(ctx); err != nil {
+			return errors.Wrapf(err, "savedview: lock %q", g.target)
+		}
 		// 检查同作用域数量上限并计算默认末尾位置。
 		var stats struct {
 			Count int  `bun:"cnt"`
@@ -406,19 +417,9 @@ func (g *Group[T]) Delete(ctx context.Context, sub identity.Subject, id string) 
 // Reorder 按 ids 的顺序更新 scope 下视图的 position（从 0 递增）；不在 ids 中但在该作用域下的其余视图
 // 按原有顺序排在后面。ids 中不属于当前租户、对象和作用域的 ID 会返回 ErrNotFound。
 func (g *Group[T]) Reorder(ctx context.Context, sub identity.Subject, scope Scope, ids []string) error {
-	var owner identity.Ref
-	switch scope {
-	case ScopeShared:
-		if !g.CanManageShared(sub) {
-			return ErrForbidden.New()
-		}
-	case ScopePersonal:
-		owner = ownerOf(sub)
-		if owner.IsZero() {
-			return ErrForbidden.New()
-		}
-	default:
-		return ErrInvalidScope.New(errorx.Field("scope"))
+	owner, _, err := g.resolveScope(sub, scope)
+	if err != nil {
+		return err
 	}
 	if len(ids) == 0 {
 		return nil
@@ -465,14 +466,21 @@ func (g *Group[T]) Reorder(ctx context.Context, sub identity.Subject, scope Scop
 			}
 		}
 
-		now := time.Now().UTC()
+		var values strings.Builder
+		args := make([]any, 0, 1+len(ordered)*2)
+		args = append(args, time.Now().UTC())
 		for pos, id := range ordered {
-			if _, err := tx.NewUpdate().TableExpr("saved_views").
-				Set("position = ?", pos).
-				Set("updated_at = ?", now).
-				Where("id = ?", id).Exec(ctx); err != nil {
-				return errors.Wrapf(err, "savedview: reorder %q", g.target)
+			if pos > 0 {
+				values.WriteString(", ")
 			}
+			values.WriteString("(?::uuid, ?::integer)")
+			args = append(args, id, pos)
+		}
+		if _, err := tx.NewRaw(
+			"UPDATE saved_views AS sv SET position = v.pos, updated_at = ? FROM (VALUES "+values.String()+") AS v(id, pos) WHERE sv.id = v.id",
+			args...,
+		).Exec(ctx); err != nil {
+			return errors.Wrapf(err, "savedview: reorder %q", g.target)
 		}
 		return nil
 	})
@@ -567,11 +575,27 @@ func (g *Group[T]) loadVisible(ctx context.Context, db bun.IDB, sub identity.Sub
 
 // canManageRow 报告 sub 是否有权修改或删除行 r。
 func (g *Group[T]) canManageRow(sub identity.Subject, r *row) bool {
-	if r.OwnerID == "" {
+	return g.canManage(sub, r.OwnerID == "", identity.Ref{Type: identity.SubjectType(r.OwnerType), ID: r.OwnerID})
+}
+
+// canManage 报告 sub 是否有权修改或删除指定作用域与所有者的视图。
+func (g *Group[T]) canManage(sub identity.Subject, shared bool, owner identity.Ref) bool {
+	if shared {
 		return g.CanManageShared(sub)
 	}
 	ref := ownerOf(sub)
-	return !ref.IsZero() && r.OwnerType == string(ref.Type) && r.OwnerID == ref.ID
+	return !ref.IsZero() && owner == ref
+}
+
+// lengthPrefixed 把各部分连接成无歧义的锁键：每部分前面加上其字节长度。
+func lengthPrefixed(parts ...string) string {
+	var b strings.Builder
+	for _, p := range parts {
+		b.WriteString(strconv.Itoa(len(p)))
+		b.WriteByte(':')
+		b.WriteString(p)
+	}
+	return b.String()
 }
 
 // validateName 规范化并校验视图名称长度。

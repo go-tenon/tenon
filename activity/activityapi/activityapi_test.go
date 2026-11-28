@@ -66,4 +66,13 @@ func TestActivityAPIListAndResolvers(t *testing.T) {
 	if res.Items[1].Actor != "Alice" {
 		t.Fatalf("item[1] = %+v", res.Items[1])
 	}
+
+	// 零值分页参数应继承底层标准化后的页码与每页条数。
+	zeroRes, err := svc.List(reqCtx, activity.Query{Tenant: "t1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if zeroRes.Page != 1 || zeroRes.PerPage != activity.DefaultPerPage {
+		t.Fatalf("zero Page result = (Page=%d, PerPage=%d), want (1, %d)", zeroRes.Page, zeroRes.PerPage, activity.DefaultPerPage)
+	}
 }

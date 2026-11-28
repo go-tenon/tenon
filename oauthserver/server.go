@@ -127,7 +127,12 @@ func consentURL(raw string) bool {
 	if u.Scheme == "" && u.Host == "" {
 		return strings.HasPrefix(u.Path, "/") && !strings.HasPrefix(u.Path, "//")
 	}
-	return u.Host != "" && (u.Scheme == "https" || u.Scheme == "http" && loopback(u.Hostname()))
+	return u.Host != "" && isSecureOrLoopback(u)
+}
+
+// isSecureOrLoopback 报告 URL 是否使用 https 或本机回环地址的 http。
+func isSecureOrLoopback(u *url.URL) bool {
+	return u.Scheme == "https" || (u.Scheme == "http" && loopback(u.Hostname()))
 }
 
 // validate 校验选项，返回第一个不合法之处。
@@ -136,7 +141,7 @@ func validate(opts Options) error {
 	switch {
 	case err != nil || u.Host == "" || u.RawQuery != "" || u.Fragment != "" || u.User != nil:
 		return errors.Newf("issuer %q must be a URL such as https://blog.example.com, without query or fragment", opts.Issuer)
-	case u.Scheme != "https" && !(u.Scheme == "http" && loopback(u.Hostname())):
+	case !isSecureOrLoopback(u):
 		return errors.Newf("issuer %q must use https", opts.Issuer)
 	case (len(opts.Resources) == 0) != (len(opts.Scopes) == 0):
 		return errors.New("resources and scopes go together: set both for third-party clients, or neither when only first-party clients sign in")

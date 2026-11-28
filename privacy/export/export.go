@@ -152,7 +152,7 @@ func (s *Service) Open(ctx context.Context, owner identity.Subject, id uuid.UUID
 // load 读取导出的压缩包，不存在时返回 nil。
 func (s *Service) load(ctx context.Context, id uuid.UUID) (*Export, error) {
 	exp := new(Export)
-	err := s.db.NewSelect().Model(exp).Where("operation_id = ?", id).Scan(ctx)
+	err := s.db.NewSelect().Model(exp).Where("operation_id = ?", id).Scan(database.Primary(ctx))
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -168,7 +168,7 @@ func (s *Service) load(ctx context.Context, id uuid.UUID) (*Export, error) {
 // 每一项的结果编码为 JSON，写成压缩包中的 <Name>.json，返回 nil 的项不写文件。压缩包另有一个 export.json，
 // 记录主体、导出时间和包含的各项。压缩包以 temporary 状态上传到文件存储，导出变为 completed。
 //
-// 每次保存进度（变为 running、每导出一项、结束）都在同一个事务中调用 saved（可以为 nil），exp 是保存后的导出，
+// 每次保存进度（变为 running、设置总数、打包完成、结束）都在同一个事务中调用 saved（可以为 nil），exp 是保存后的导出，
 // 用法见 operation.Service.Run，例如在导出完成时发送通知。
 //
 // 某一项返回带错误码的业务错误时导出变为 failed，Error 是错误码；其他错误照常返回给队列，重试时从头重新导出。

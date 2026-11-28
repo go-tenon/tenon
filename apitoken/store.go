@@ -239,188 +239,24 @@ func (s *Store) Login(ctx context.Context, sub identity.Subject, d Device) (stri
 	if sub.Impersonated() {
 		return "", errors.New("apitoken: use Impersonate to issue an impersonation token")
 	}
-	plain, _, err := s.login(ctx, sub, d, KindLogin)
-	return plain, err
-}
-
-// login 签发 kind 类的登录 token，返回明文和写入的行。
-func (s *Store) login(ctx context.Context, sub identity.Subject, d Device, kind Kind) (string, *row, error) {
 	now := time.Now().UTC()
 	methods, err := joinWords(sub.Auth.Methods, "auth method")
 	if err != nil {
-		return "", nil, err
+		return "", err
 	}
 	idle, end := s.cfg.idle(d.Remember), now.Add(s.cfg.Lifetime)
-	tenant := boundTenantOf(sub)
 	r := &row{
 		AuthMethods: methods,
 		AuthTime:    sub.Auth.Time.UTC(),
-		Kind:        kind,
-		Tenant:      tenant,
+		Kind:        KindLogin,
+		Tenant:      boundTenantOf(sub),
 		IdleTimeout: int64(idle / time.Second),
 		EndsAt:      end,
 		IP:          d.IP,
 		UserAgent:   truncate(d.UserAgent, maxUserAgent),
-		ExpiresAt:   deadline(end, idle, now),
-	}
-	plain, err := s.issue(ctx, sub, r, now)
-	return plain, r, err
-}
-
-// Impersonate 由操作者 actor 为目标主体 target 签发代为登录令牌（KindImpersonation），返回令牌明文。
-// 操作者本身处于代为登录状态时返回 identity.ErrImpersonationForbidden（禁止嵌套代登）。
-// 令牌的 Auth 始终为零值，默认有效期为 DefaultImpersonationLifetime（最长 MaxImpersonationLifetime），
-// 支持按 opt.Tenant 锁定租户边界并按 opt.Scopes 限制权限（例如只读排查）。
-func (s *Store) Impersonate(ctx context.Context, actor identity.Subject, target identity.Ref, opt Impersonation) (string, error) {
-	lifetime, idle, joinedScopes, reason, err := validateImpersonation(actor, target, opt)
-	if err != nil {
-		return "", err
-	}
-	now := time.Now().UTC()
-	end := now.Add(lifetime)
-	sub := identity.Subject{Type: target.Type, ID: target.ID, Impersonator: actor.Ref()}
-	r := &row{
-		Kind:        KindImpersonation,
-		Tenant:      opt.Tenant,
-		Scopes:      joinedScopes,
-		ReadOnly:    opt.ReadOnly,
-		Reason:      reason,
-		IdleTimeout: int64(idle / time.Second),
-		EndsAt:      end,
-		IP:          opt.Device.IP,
-		UserAgent:   truncate(opt.Device.UserAgent, maxUserAgent),
 		ExpiresAt:   deadline(end, idle, now),
 	}
 	return s.issue(ctx, sub, r, now)
-}
-
-// CreateImpersonationTicket 由操作者 actor 为目标主体 target 签发一次性代为登录交换票据，返回票据明文。
-// 票据默认有效期为 DefaultTicketTTL（ttl 为 0 时），最长 MaxTicketTTL。目标域调用 ExchangeImpersonationTicket
-// 原子消费票据后换取真正的代为登录令牌并写入目标域的会话 cookie，同源和跨子域/自定义域名均适用。
-func (s *Store) CreateImpersonationTicket(ctx context.Context, actor identity.Subject, target identity.Ref, opt Impersonation, ttl time.Duration) (string, error) {
-	lifetime, idle, joinedScopes, reason, err := validateImpersonation(actor, target, opt)
-	if err != nil {
-		return "", err
-	}
-	if ttl == 0 {
-		ttl = DefaultTicketTTL
-	}
-	if ttl < 0 || ttl > MaxTicketTTL {
-		return "", errors.Newf("apitoken: ticket ttl must be between 0 and %s", MaxTicketTTL)
-	}
-	id, err := uuid.NewV7()
-	if err != nil {
-		return "", errors.Wrap(err, "apitoken: new ticket id")
-	}
-	now := time.Now().UTC()
-	plain := rand.Text()
-	r := &ticketRow{
-		ID:               id,
-		TicketHash:       hash(plain),
-		SubjectType:      string(target.Type),
-		SubjectID:        target.ID,
-		Tenant:           opt.Tenant,
-		ImpersonatorType: string(actor.Type),
-		ImpersonatorID:   actor.ID,
-		Scopes:           joinedScopes,
-		ReadOnly:         opt.ReadOnly,
-		Reason:           reason,
-		Lifetime:         int64(lifetime / time.Second),
-		IdleTimeout:      int64(idle / time.Second),
-		ExpiresAt:        now.Add(ttl),
-	}
-	r.CreatedAt = now
-	if _, err := s.db.NewInsert().Model(r).Exec(ctx); err != nil {
-		return "", errors.Wrap(err, "apitoken: insert ticket")
-	}
-	return plain, nil
-}
-
-// ExchangeImpersonationTicket 原子消费一次性代为登录交换票据并签发真正的 KindImpersonation 令牌。
-// 票据不存在、已被消费或已过期时返回 ErrTicketInvalid。
-func (s *Store) ExchangeImpersonationTicket(ctx context.Context, ticket string, d Device) (ExchangedImpersonation, error) {
-	if ticket == "" {
-		return ExchangedImpersonation{}, ErrTicketInvalid.New()
-	}
-	now := time.Now().UTC()
-	var tr ticketRow
-	err := s.db.NewDelete().Model(&tr).
-		Where("ticket_hash = ?", hash(ticket)).
-		Where("expires_at > ?", now).
-		Returning("*").
-		Scan(database.Primary(ctx))
-	if errors.Is(err, sql.ErrNoRows) {
-		return ExchangedImpersonation{}, ErrTicketInvalid.New()
-	}
-	if err != nil {
-		return ExchangedImpersonation{}, errors.Wrap(err, "apitoken: exchange ticket")
-	}
-	lifetime := time.Duration(tr.Lifetime) * time.Second
-	idle := time.Duration(tr.IdleTimeout) * time.Second
-	end := now.Add(lifetime)
-	target := identity.Ref{Type: identity.SubjectType(tr.SubjectType), ID: tr.SubjectID}
-	actor := identity.Ref{Type: identity.SubjectType(tr.ImpersonatorType), ID: tr.ImpersonatorID}
-	sub := identity.Subject{Type: target.Type, ID: target.ID, Impersonator: actor}
-	r := &row{
-		Kind:        KindImpersonation,
-		Tenant:      tr.Tenant,
-		Scopes:      tr.Scopes,
-		ReadOnly:    tr.ReadOnly,
-		Reason:      tr.Reason,
-		IdleTimeout: tr.IdleTimeout,
-		EndsAt:      end,
-		IP:          d.IP,
-		UserAgent:   truncate(d.UserAgent, maxUserAgent),
-		ExpiresAt:   deadline(end, idle, now),
-	}
-	plain, err := s.issue(ctx, sub, r, now)
-	if err != nil {
-		return ExchangedImpersonation{}, err
-	}
-	return ExchangedImpersonation{
-		Token:    plain,
-		Subject:  target,
-		Actor:    actor,
-		Tenant:   tr.Tenant,
-		ReadOnly: tr.ReadOnly,
-		Reason:   tr.Reason,
-		Lifetime: lifetime,
-	}, nil
-}
-
-// validateImpersonation 校验代为登录的操作者、目标和时长限制，返回规范化后的参数。
-func validateImpersonation(actor identity.Subject, target identity.Ref, opt Impersonation) (lifetime, idle time.Duration, scopes, reason string, err error) {
-	if err := actor.Ref().Validate(); err != nil {
-		return 0, 0, "", "", errors.Wrap(err, "apitoken: actor")
-	}
-	if actor.Impersonated() {
-		return 0, 0, "", "", identity.ErrImpersonationForbidden.New()
-	}
-	if err := target.Validate(); err != nil {
-		return 0, 0, "", "", errors.Wrap(err, "apitoken: target")
-	}
-	lifetime = opt.Lifetime
-	if lifetime == 0 {
-		lifetime = DefaultImpersonationLifetime
-	}
-	if lifetime < 0 || lifetime > MaxImpersonationLifetime {
-		return 0, 0, "", "", errors.Newf("apitoken: impersonation lifetime must be between 0 and %s", MaxImpersonationLifetime)
-	}
-	idle = opt.IdleTimeout
-	if idle == 0 {
-		idle = DefaultImpersonationIdleTimeout
-	}
-	if idle < 0 {
-		return 0, 0, "", "", errors.New("apitoken: impersonation idle timeout must not be negative")
-	}
-	if len(opt.Scopes) > 0 {
-		scopes, err = joinScopes(opt.Scopes)
-		if err != nil {
-			return 0, 0, "", "", err
-		}
-	}
-	reason = truncate(strings.TrimSpace(opt.Reason), maxReason)
-	return lifetime, idle, scopes, reason, nil
 }
 
 // boundTenantOf 返回主体的租户边界：优先使用 BoundTenant，为空时使用 Tenant。
@@ -771,18 +607,27 @@ func (s *Store) RevokeByImpersonator(ctx context.Context, actor identity.Ref) (i
 	return n, err
 }
 
+type afterCommitter interface {
+	AfterCommit(func(context.Context) error)
+}
+
+// afterCommit 在连接支持提交后钩子时登记 fn 到事务提交之后执行，否则立即执行并记录错误日志。
+func (s *Store) afterCommit(ctx context.Context, fn func(context.Context) error, errMsg string) {
+	if ac, ok := s.db.(afterCommitter); ok {
+		ac.AfterCommit(fn)
+		return
+	}
+	if err := fn(ctx); err != nil {
+		slog.ErrorContext(ctx, errMsg, "error", err, "component", "apitoken")
+	}
+}
+
 // recheckCredential 在提交之后通知所有实例立即复查凭据 id。
 func (s *Store) recheckCredential(ctx context.Context, id string) {
 	if s.credentials == nil {
 		return
 	}
-	if tx, ok := s.db.(database.Tx); ok {
-		tx.AfterCommit(func(ctx context.Context) error { return s.credentials.RecheckCredential(ctx, id) })
-		return
-	}
-	if err := s.credentials.RecheckCredential(ctx, id); err != nil {
-		slog.ErrorContext(ctx, "recheck credential failed", "error", err, "component", "apitoken")
-	}
+	s.afterCommit(ctx, func(ctx context.Context) error { return s.credentials.RecheckCredential(ctx, id) }, "recheck credential failed")
 }
 
 // recheckSubject 在提交之后通知所有实例立即复查主体 ref 的全部长连接。
@@ -790,68 +635,7 @@ func (s *Store) recheckSubject(ctx context.Context, ref identity.Ref) {
 	if s.credentials == nil {
 		return
 	}
-	if tx, ok := s.db.(database.Tx); ok {
-		tx.AfterCommit(func(ctx context.Context) error { return s.credentials.RecheckSubject(ctx, ref) })
-		return
-	}
-	if err := s.credentials.RecheckSubject(ctx, ref); err != nil {
-		slog.ErrorContext(ctx, "recheck subject credentials failed", "error", err, "component", "apitoken")
-	}
-}
-
-// Erase 在 db 中删除主体 ref 的全部 token 和未消费的代为登录交换票据（包括作为主体和作为代为登录操作者的记录），
-// 用于停用或注销账号。db 通常是业务所在的事务，签名与 privacy.Source 的 Erase 相同。
-func Erase(ctx context.Context, db bun.IDB, ref identity.Ref) error {
-	if err := ref.Validate(); err != nil {
-		return errors.Wrap(err, "apitoken")
-	}
-	if _, err := db.NewDelete().Model((*ticketRow)(nil)).
-		Where("(subject_type = ? AND subject_id = ?) OR (impersonator_type = ? AND impersonator_id = ?)", ref.Type, ref.ID, ref.Type, ref.ID).
-		Exec(ctx); err != nil {
-		return errors.Wrap(err, "apitoken: erase tickets")
-	}
-	_, err := affected(db.NewDelete().Model((*row)(nil)).
-		Where("(subject_type = ? AND subject_id = ?) OR (impersonator_type = ? AND impersonator_id = ?)", ref.Type, ref.ID, ref.Type, ref.ID).
-		Exec(ctx))
-	return err
-}
-
-// Export 返回主体 ref 的全部 token（不含 token 本身和它的哈希），用于导出个人数据；签名与 privacy.Source 的 Export 相同。
-// 每个 token 是一个对象：kind、name、scopes、tenant、client、impersonated（是否由别人代为登录签发）、reason、
-// ip、user_agent、created_at、last_used_at、expires_at，空的字段省略。
-func Export(ctx context.Context, db bun.IDB, ref identity.Ref) (any, error) {
-	if err := ref.Validate(); err != nil {
-		return nil, errors.Wrap(err, "apitoken")
-	}
-	var rows []row
-	err := db.NewSelect().Model(&rows).
-		Where("subject_type = ? AND subject_id = ?", ref.Type, ref.ID).OrderExpr("created_at, id").Scan(ctx)
-	if err != nil {
-		return nil, errors.Wrap(err, "apitoken: export")
-	}
-	type exported struct {
-		Kind         Kind      `json:"kind"`
-		Name         string    `json:"name,omitempty"`
-		Scopes       []string  `json:"scopes,omitempty"`
-		Tenant       string    `json:"tenant,omitempty"`
-		Client       string    `json:"client,omitempty"`
-		Impersonated bool      `json:"impersonated,omitempty"`
-		Reason       string    `json:"reason,omitempty"`
-		IP           string    `json:"ip,omitempty"`
-		UserAgent    string    `json:"user_agent,omitempty"`
-		CreatedAt    time.Time `json:"created_at"`
-		LastUsedAt   time.Time `json:"last_used_at,omitzero"`
-		ExpiresAt    time.Time `json:"expires_at,omitzero"`
-	}
-	out := make([]exported, len(rows))
-	for i, r := range rows {
-		out[i] = exported{
-			Kind: r.Kind, Name: r.Name, Scopes: strings.Fields(r.Scopes), Tenant: r.Tenant, Client: r.ClientName,
-			Impersonated: r.ImpersonatorID != "", Reason: r.Reason, IP: r.IP, UserAgent: r.UserAgent,
-			CreatedAt: r.CreatedAt, LastUsedAt: r.LastUsedAt, ExpiresAt: r.ExpiresAt,
-		}
-	}
-	return out, nil
+	s.afterCommit(ctx, func(ctx context.Context) error { return s.credentials.RecheckSubject(ctx, ref) }, "recheck subject credentials failed")
 }
 
 // Cleanup 返回删除 db 中已过期令牌和代为登录交换票据的清理函数，每次各最多删除 limit 条，返回删除总数，

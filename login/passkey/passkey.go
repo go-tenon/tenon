@@ -180,9 +180,11 @@ func (s *Store) BeginRegistration(ctx context.Context, ref identity.Ref, name st
 			return Ceremony{}, err
 		}
 		for _, r := range rows {
-			if cred, err := r.credential(); err == nil {
-				u.credentials = append(u.credentials, cred)
+			cred, err := r.credential()
+			if err != nil {
+				return Ceremony{}, err
 			}
+			u.credentials = append(u.credentials, cred)
 		}
 	}
 	creation, session, err := s.wa.BeginRegistration(u,
@@ -210,9 +212,6 @@ func (s *Store) FinishRegistration(ctx context.Context, token string, response [
 	if err != nil {
 		return "", ErrInvalid.Wrap(err)
 	}
-	if err := s.consume(ctx, st); err != nil {
-		return "", err
-	}
 	id := base64.RawURLEncoding.EncodeToString(cred.ID)
 	if len(id) > 191 {
 		return "", ErrInvalid.New()
@@ -225,17 +224,28 @@ func (s *Store) FinishRegistration(ctx context.Context, token string, response [
 		CredentialID: id, SubjectType: string(s.realm.Type()), Credential: string(encoded),
 		Name: truncate(strings.TrimSpace(name), 255), CreatedAt: s.now().UTC(),
 	}
-	if _, err := s.db.NewInsert().Model(r).Exec(ctx); err != nil {
-		return "", errors.Wrap(err, "passkey: save")
-	}
-	out, err := s.realm.External(ctx, login.External{Provider: Kind, Subject: id})
+	var proof string
+	err = s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
+		if err := s.consumeDB(ctx, tx, st); err != nil {
+			return err
+		}
+		if _, err := tx.NewInsert().Model(r).Exec(ctx); err != nil {
+			return errors.Wrap(err, "passkey: save")
+		}
+		out, err := s.realm.External(ctx, login.External{Provider: Kind, Subject: id})
+		if err != nil {
+			return err
+		}
+		if out.Proof == "" {
+			return ErrInvalid.New()
+		}
+		proof = out.Proof
+		return nil
+	})
 	if err != nil {
 		return "", err
 	}
-	if out.Proof == "" {
-		return "", ErrInvalid.New()
-	}
-	return out.Proof, nil
+	return proof, nil
 }
 
 // BeginLogin 开始用 passkey 登录。浏览器直接列出这个网站的 passkey 供用户选择，
@@ -281,17 +291,17 @@ func (s *Store) FinishLogin(ctx context.Context, token string, response []byte) 
 	if cred.Authenticator.CloneWarning {
 		return login.Outcome{}, ErrInvalid.New()
 	}
-	if err := s.consume(ctx, st); err != nil {
+	if err := s.consumeDB(ctx, s.db, st); err != nil {
+		return login.Outcome{}, err
+	}
+	if _, err := s.realm.Lookup(ctx, login.Identifier{Kind: Kind, Value: found.CredentialID}); errors.Is(err, login.ErrNotFound) {
+		return login.Outcome{}, ErrInvalid.New()
+	} else if err != nil {
 		return login.Outcome{}, err
 	}
 	encoded, err := json.Marshal(cred)
 	if err != nil {
 		return login.Outcome{}, errors.Wrap(err, "passkey: encode credential")
-	}
-	_, err = s.db.NewUpdate().Model((*row)(nil)).Set("credential = ?", string(encoded)).Set("last_used_at = ?", s.now().UTC()).
-		Where("credential_id = ?", found.CredentialID).Exec(ctx)
-	if err != nil {
-		return login.Outcome{}, errors.Wrap(err, "passkey: update")
 	}
 	out, err := s.realm.External(ctx, login.External{Provider: Kind, Subject: found.CredentialID})
 	if err != nil {
@@ -299,6 +309,11 @@ func (s *Store) FinishLogin(ctx context.Context, token string, response []byte) 
 	}
 	if out.Proof != "" {
 		return login.Outcome{}, ErrInvalid.New()
+	}
+	_, err = s.db.NewUpdate().Model((*row)(nil)).Set("credential = ?", string(encoded)).Set("last_used_at = ?", s.now().UTC()).
+		Where("credential_id = ?", found.CredentialID).Exec(ctx)
+	if err != nil {
+		return login.Outcome{}, errors.Wrap(err, "passkey: update")
 	}
 	return out, nil
 }
@@ -320,11 +335,14 @@ func (s *Store) List(ctx context.Context, ref identity.Ref) ([]Passkey, error) {
 	}
 	out := make([]Passkey, 0, len(rows))
 	for _, r := range rows {
-		p := Passkey{ID: r.CredentialID, Name: r.Name, CreatedAt: r.CreatedAt, LastUsedAt: r.LastUsedAt}
-		if cred, err := r.credential(); err == nil {
-			p.Synced = cred.Flags.BackupState
+		cred, err := r.credential()
+		if err != nil {
+			return nil, err
 		}
-		out = append(out, p)
+		out = append(out, Passkey{
+			ID: r.CredentialID, Name: r.Name, Synced: cred.Flags.BackupState,
+			CreatedAt: r.CreatedAt, LastUsedAt: r.LastUsedAt,
+		})
 	}
 	return out, nil
 }
@@ -342,13 +360,14 @@ func (s *Store) Rename(ctx context.Context, ref identity.Ref, id, name string) e
 // Remove 移除 ref 的 passkey id，在 db 的事务中同时移除对应的登录标识。不属于 ref 时返回 ErrNotFound；
 // 移除后 ref 将没有可用的登录方式时返回 login.ErrLastMethod。设备上保存的 passkey 由用户自己删除。
 func (s *Store) Remove(ctx context.Context, db bun.IDB, ref identity.Ref, id string) error {
-	if err := s.owns(ctx, ref, id); err != nil {
+	err := s.realm.Detach(ctx, db, ref, login.Identifier{Kind: Kind, Value: id})
+	if errors.Is(err, login.ErrNotFound) {
+		return ErrNotFound.New()
+	}
+	if err != nil {
 		return err
 	}
-	if err := s.realm.Detach(ctx, db, ref, login.Identifier{Kind: Kind, Value: id}); err != nil {
-		return err
-	}
-	_, err := db.NewDelete().Model((*row)(nil)).Where("credential_id = ?", id).Exec(ctx)
+	_, err = db.NewDelete().Model((*row)(nil)).Where("credential_id = ?", id).Exec(ctx)
 	return errors.Wrap(err, "passkey: remove")
 }
 
@@ -377,10 +396,13 @@ func (s *Store) Cleanup(ctx context.Context, limit int) (int, error) {
 		Where("expires_at < ?", now).OrderExpr("expires_at").Limit(int64(limit))
 	res, err = s.db.NewDelete().Model((*ceremonyRow)(nil)).Where("challenge IN (?)", expired).Exec(ctx)
 	if err != nil {
-		return 0, errors.Wrap(err, "passkey: cleanup ceremonies")
+		return int(keys), errors.Wrap(err, "passkey: cleanup ceremonies")
 	}
 	ceremonies, err := res.RowsAffected()
-	return int(keys + ceremonies), errors.Wrap(err, "passkey: cleanup ceremonies")
+	if err != nil {
+		return int(keys), errors.Wrap(err, "passkey: cleanup ceremonies")
+	}
+	return int(keys + ceremonies), nil
 }
 
 // rows 返回 ref 的 passkey：ref 的 passkey 登录标识对应的行。
@@ -469,10 +491,10 @@ func (s *Store) open(ctx context.Context, token, purpose string) (state, error) 
 	return st, nil
 }
 
-// consume 记录仪式 st 已经完成，它已经完成过时返回 ErrInvalid。客户端的结果签了仪式的 challenge，
+// consumeDB 在 db 中记录仪式 st 已经完成，它已经完成过时返回 ErrInvalid。客户端的结果签了仪式的 challenge，
 // 记录保留到仪式过期，在此之前同一个结果无法再次通过。
-func (s *Store) consume(ctx context.Context, st state) error {
-	res, err := s.db.NewInsert().Model(&ceremonyRow{Challenge: st.Session.Challenge, ExpiresAt: st.Expires.UTC()}).
+func (s *Store) consumeDB(ctx context.Context, db bun.IDB, st state) error {
+	res, err := db.NewInsert().Model(&ceremonyRow{Challenge: st.Session.Challenge, ExpiresAt: st.Expires.UTC()}).
 		On("CONFLICT DO NOTHING").Exec(ctx)
 	if err != nil {
 		return errors.Wrap(err, "passkey: consume ceremony")

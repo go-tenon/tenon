@@ -61,7 +61,13 @@ type Store struct {
 	opening singleflight.Group
 	mu      sync.Mutex
 	ready   map[string]collectionInfo // 已经确认模型的 collection
-	locks   sync.Map                  // 进程内按 index\x00key 串行化同步，避免重复调用向量模型
+	locks   map[string]*keyLock       // 进程内按 index\x00key 串行化同步，避免重复调用向量模型
+}
+
+// keyLock 串行化同一文档 key 的向量计算与写入。
+type keyLock struct {
+	mu   sync.Mutex
+	refs int
 }
 
 // Option 是 New 的选项。
@@ -95,7 +101,7 @@ func New(db *bun.DB, client *qdrant.Client, model Model, opts ...Option) *Store 
 	if db == nil || client == nil {
 		panic("vector: nil database or client")
 	}
-	s := &Store{db: db, client: client, model: model, models: map[modelID]Model{}, ready: map[string]collectionInfo{}}
+	s := &Store{db: db, client: client, model: model, models: map[modelID]Model{}, ready: map[string]collectionInfo{}, locks: map[string]*keyLock{}}
 	s.addModel(model)
 	for _, opt := range opts {
 		opt(s)

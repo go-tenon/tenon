@@ -170,19 +170,18 @@ func RotateSecret(ctx context.Context, db bun.IDB, tenant string, id uuid.UUID) 
 	return updated, nil
 }
 
-// update 修改租户 tenant 的端点 id 的 columns 列；端点不存在时返回 ErrEndpointNotFound。
+// update 修改租户 tenant 的端点 id 的 columns 列并返回更新后的记录；端点不存在时返回 ErrEndpointNotFound。
 func update(ctx context.Context, db bun.IDB, tenant string, id uuid.UUID, ep *Endpoint, columns ...string) (*Endpoint, error) {
-	res, err := db.NewUpdate().Model(ep).Column(columns...).
-		Where("tenant = ?", tenant).Where("id = ?", id).Exec(ctx)
+	out := *ep
+	err := db.NewUpdate().Model(&out).Column(columns...).
+		Where("tenant = ?", tenant).Where("id = ?", id).Returning("*").Scan(ctx)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrEndpointNotFound.New()
+	}
 	if err != nil {
 		return nil, errors.Wrap(err, "webhook: update endpoint")
 	}
-	if n, err := res.RowsAffected(); err != nil {
-		return nil, errors.Wrap(err, "webhook: update endpoint")
-	} else if n == 0 {
-		return nil, ErrEndpointNotFound.New()
-	}
-	return GetEndpoint(ctx, db, tenant, id)
+	return &out, nil
 }
 
 // DeleteEndpoint 在事务中原子删除租户 tenant 的端点和它的投递记录。尚未完成的投递任务在执行时发现记录不存在，直接结束。

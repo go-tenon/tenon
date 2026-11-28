@@ -283,7 +283,7 @@ func inRollout(name, unit string, percent int) bool {
 // 给租户或主体设置比例、比例不在 0 到 100 之间时返回 ErrInvalid。
 func (s *Store) Set(ctx context.Context, f Flag, scope Scope, state State) error {
 	if !s.names[f.Name] {
-		return ErrInvalid.New(errorx.Public("field", "flag"))
+		return ErrInvalid.New(errorx.Field("flag"))
 	}
 	if err := checkScope(scope); err != nil {
 		return err
@@ -295,7 +295,7 @@ func (s *Store) Set(ctx context.Context, f Flag, scope Scope, state State) error
 		state.Percent = 0
 	case state.Mode == ModePercent && state.Percent >= 0 && state.Percent <= 100 && scope == Everyone:
 	default:
-		return ErrInvalid.New(errorx.Public("field", "state"))
+		return ErrInvalid.New(errorx.Field("state"))
 	}
 	r := &row{
 		Name: f.Name, Tenant: scope.tenant, SubjectType: string(scope.ref.Type), SubjectID: scope.ref.ID,
@@ -305,8 +305,11 @@ func (s *Store) Set(ctx context.Context, f Flag, scope Scope, state State) error
 	return errors.Wrap(err, "feature: set")
 }
 
-// Clear 删除 f 在 scope 上的设置，恢复按后面的规则判断。没有这条设置时直接返回。
+// Clear 删除 f 在 scope 上的设置，恢复按后面的规则判断。f 不在目录中或 scope 非法时返回 ErrInvalid，没有这条设置时直接返回。
 func (s *Store) Clear(ctx context.Context, f Flag, scope Scope) error {
+	if !s.names[f.Name] {
+		return ErrInvalid.New(errorx.Field("flag"))
+	}
 	if err := checkScope(scope); err != nil {
 		return err
 	}
@@ -337,13 +340,33 @@ func (s *Store) Settings(ctx context.Context, f Flag) ([]Setting, error) {
 	}
 	out := make([]Setting, len(rows))
 	for i, r := range rows {
-		out[i] = Setting{
-			Scope:     scopeOf(r),
-			State:     State{Mode: r.Mode, Percent: r.Percent},
-			UpdatedAt: r.UpdatedAt,
-		}
+		out[i] = toSetting(r)
 	}
 	return out, nil
+}
+
+// AllSettings 批量返回全部功能开关的设置（按开关名称分组），每组内全员在前，然后是各租户、各主体。
+func (s *Store) AllSettings(ctx context.Context) (map[string][]Setting, error) {
+	var rows []row
+	err := s.db.NewSelect().Model(&rows).
+		OrderExpr("name ASC, subject_type ASC, subject_id ASC, tenant ASC").Scan(ctx)
+	if err != nil {
+		return nil, errors.Wrap(err, "feature: list all settings")
+	}
+	grouped := make(map[string][]Setting, len(s.names))
+	for _, r := range rows {
+		grouped[r.Name] = append(grouped[r.Name], toSetting(r))
+	}
+	return grouped, nil
+}
+
+// toSetting 把数据库行 r 转换为公开的 Setting。
+func toSetting(r row) Setting {
+	return Setting{
+		Scope:     scopeOf(r),
+		State:     State{Mode: r.Mode, Percent: r.Percent},
+		UpdatedAt: r.UpdatedAt,
+	}
 }
 
 // Prune 删除不在目录中的开关的全部设置，返回删除的条数。开关从代码中删除之后调用。
@@ -371,7 +394,7 @@ func checkScope(scope Scope) error {
 	switch {
 	case scope.kind == tenantScope && !validKey(scope.tenant),
 		scope.kind == subjectScope && scope.ref.Validate() != nil:
-		return ErrInvalid.New(errorx.Public("field", "scope"))
+		return ErrInvalid.New(errorx.Field("scope"))
 	}
 	return nil
 }

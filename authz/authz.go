@@ -1,7 +1,6 @@
 package authz
 
 import (
-	"cmp"
 	"context"
 	"database/sql"
 	"log/slog"
@@ -195,7 +194,7 @@ func (s *Store) CheckGrant(actor identity.Subject, permissions []string) error {
 	}
 	for _, perm := range permissions {
 		if !s.known(perm) {
-			return ErrInvalid.New(errorx.Public("field", "permissions"), errorx.Public("permission", perm))
+			return ErrInvalid.New(errorx.Field("permissions"), errorx.Public("permission", perm))
 		}
 		for _, p := range s.catalog {
 			if identity.Grants([]string{perm}, p.Name) && !actor.Can(p.Name) {
@@ -315,7 +314,7 @@ func (s *Store) UpdateRole(ctx context.Context, r Role, tenant string) (Role, er
 		if tenant != "" {
 			q = q.Where("tenant = ?", tenant)
 		}
-		if err := q.Scan(ctx); errors.Is(err, sql.ErrNoRows) {
+		if err := q.For("UPDATE").Scan(ctx); errors.Is(err, sql.ErrNoRows) {
 			return ErrRoleNotFound.New()
 		} else if err != nil {
 			return errors.Wrap(err, "authz: load role")
@@ -549,204 +548,6 @@ func (s *Store) loadRoles(ctx context.Context, q *bun.SelectQuery) ([]Role, erro
 	return roles, nil
 }
 
-// Assign 在 tenant 中把角色分配给主体 ref；已经分配时直接返回。
-// tenant 为 "" 表示平台，AllTenants 表示所有租户。租户自定义的角色只能在该租户中分配，
-// AllTenants 中只能分配全局角色，否则返回 ErrInvalid；角色不存在时返回 ErrRoleNotFound。
-func (s *Store) Assign(ctx context.Context, ref identity.Ref, tenant, roleID string) error {
-	if ref.Validate() != nil {
-		return ErrInvalid.New(errorx.Public("field", "subject"))
-	}
-	rid, err := uuid.Parse(roleID)
-	if err != nil {
-		return ErrRoleNotFound.New()
-	}
-	err = s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
-		if err := lockSubject(ctx, tx, tenant, ref); err != nil {
-			return err
-		}
-		// 用 FOR SHARE 锁住角色行：多个并发 Assign 互不阻塞，且与 DeleteRole 的 FOR UPDATE 互斥。
-		var role roleRow
-		if err := tx.NewSelect().Model(&role).Column("tenant").Where("id = ?", rid).For("SHARE").Scan(ctx); errors.Is(err, sql.ErrNoRows) {
-			return ErrRoleNotFound.New()
-		} else if err != nil {
-			return errors.Wrap(err, "authz: load role")
-		}
-		if role.Tenant != "" && role.Tenant != tenant {
-			return ErrInvalid.New(errorx.Public("field", "tenant"))
-		}
-		row := &assignmentRow{SubjectType: string(ref.Type), SubjectID: ref.ID, Tenant: tenant, RoleID: rid, CreatedAt: time.Now().UTC()}
-		_, err := tx.NewInsert().Model(row).On("CONFLICT DO NOTHING").Exec(ctx)
-		return errors.Wrap(err, "authz: assign")
-	})
-	if err != nil {
-		return err
-	}
-	s.invalidate(ctx, s.subjectTag(ref))
-	s.recheckSubject(ctx, ref)
-	return nil
-}
-
-// SetRoles 在事务中原子替换主体 ref 在 tenant 中的全部角色为 roleIDs：roleIDs 为空时等同于清空该域角色。
-// 通过对主体与租户加事务级咨询锁，避免并发改角色或分配角色时产生重复或幽灵角色；
-// 对角色行按 ID 升序加 FOR SHARE 锁，与并发的 DeleteRole 互斥。
-func (s *Store) SetRoles(ctx context.Context, ref identity.Ref, tenant string, roleIDs ...string) error {
-	if ref.Validate() != nil {
-		return ErrInvalid.New(errorx.Public("field", "subject"))
-	}
-	rids := make([]uuid.UUID, 0, len(roleIDs))
-	seen := make(map[uuid.UUID]struct{}, len(roleIDs))
-	for _, raw := range roleIDs {
-		rid, err := uuid.Parse(raw)
-		if err != nil {
-			return ErrRoleNotFound.New()
-		}
-		if _, dup := seen[rid]; dup {
-			continue
-		}
-		seen[rid] = struct{}{}
-		rids = append(rids, rid)
-	}
-	slices.SortFunc(rids, func(a, b uuid.UUID) int { return strings.Compare(a.String(), b.String()) })
-	err := s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
-		if err := lockSubject(ctx, tx, tenant, ref); err != nil {
-			return err
-		}
-		if len(rids) > 0 {
-			var roles []roleRow
-			if err := tx.NewSelect().Model(&roles).Column("id", "tenant").
-				Where("id IN (?)", bun.List(rids)).OrderExpr("id").For("SHARE").Scan(ctx); err != nil {
-				return errors.Wrap(err, "authz: load roles")
-			}
-			if len(roles) != len(rids) {
-				return ErrRoleNotFound.New()
-			}
-			for _, role := range roles {
-				if role.Tenant != "" && role.Tenant != tenant {
-					return ErrInvalid.New(errorx.Public("field", "tenant"))
-				}
-			}
-		}
-		if _, err := tx.NewDelete().Model((*assignmentRow)(nil)).
-			Where("subject_type = ? AND subject_id = ?", ref.Type, ref.ID).Where("tenant = ?", tenant).Exec(ctx); err != nil {
-			return errors.Wrap(err, "authz: clear assignments")
-		}
-		if len(rids) == 0 {
-			return nil
-		}
-		now := time.Now().UTC()
-		rows := make([]assignmentRow, len(rids))
-		for i, rid := range rids {
-			rows[i] = assignmentRow{SubjectType: string(ref.Type), SubjectID: ref.ID, Tenant: tenant, RoleID: rid, CreatedAt: now}
-		}
-		_, err := tx.NewInsert().Model(&rows).Exec(ctx)
-		return errors.Wrap(err, "authz: set roles")
-	})
-	if err != nil {
-		return err
-	}
-	s.invalidate(ctx, s.subjectTag(ref))
-	s.recheckSubject(ctx, ref)
-	return nil
-}
-
-// lockSubject 在事务 tx 中按租户与主体加事务级咨询锁，串行化同一主体在同一域下的并发角色变更。
-func lockSubject(ctx context.Context, tx bun.Tx, tenant string, ref identity.Ref) error {
-	key := "authz:" + lengthPrefixed(tenant, string(ref.Type), ref.ID)
-	_, err := tx.NewRaw("SELECT pg_advisory_xact_lock(hashtextextended(?, 0))", key).Exec(ctx)
-	return errors.Wrap(err, "authz: lock subject")
-}
-
-// Unassign 撤销主体 ref 在 tenant 中的角色；没有分配时直接返回，roleID 不是合法的角色 ID 时返回 ErrRoleNotFound。
-func (s *Store) Unassign(ctx context.Context, ref identity.Ref, tenant, roleID string) error {
-	rid, err := uuid.Parse(roleID)
-	if err != nil {
-		return ErrRoleNotFound.New()
-	}
-	_, err = s.db.NewDelete().Model((*assignmentRow)(nil)).
-		Where("subject_type = ? AND subject_id = ?", ref.Type, ref.ID).Where("tenant = ?", tenant).Where("role_id = ?", rid).Exec(ctx)
-	if err != nil {
-		return errors.Wrap(err, "authz: unassign")
-	}
-	s.invalidate(ctx, s.subjectTag(ref))
-	s.recheckSubject(ctx, ref)
-	return nil
-}
-
-// RemoveMember 撤销主体 ref 在 tenant 中的全部角色，返回撤销的个数，例如把成员移出租户。
-func (s *Store) RemoveMember(ctx context.Context, ref identity.Ref, tenant string) (int, error) {
-	res, err := s.db.NewDelete().Model((*assignmentRow)(nil)).
-		Where("subject_type = ? AND subject_id = ?", ref.Type, ref.ID).Where("tenant = ?", tenant).Exec(ctx)
-	if err != nil {
-		return 0, errors.Wrap(err, "authz: remove member")
-	}
-	s.invalidate(ctx, s.subjectTag(ref))
-	s.recheckSubject(ctx, ref)
-	n, err := res.RowsAffected()
-	return int(n), errors.Wrap(err, "authz: remove member")
-}
-
-// Erase 在 db 中撤销主体 ref 在所有域中的全部角色，用于注销账号。db 通常是注销所在的事务，
-// 签名与 privacy.Source 的 Erase 相同。
-//
-// 有缓存时，db 是 database.Tx 则在外层事务提交之后使缓存失效，是其他事务时返回错误：
-// 提交之前删除的缓存可能被并发的读取用旧数据重新填上。
-func (s *Store) Erase(ctx context.Context, db bun.IDB, ref identity.Ref) error {
-	if err := ref.Validate(); err != nil {
-		return errors.Wrap(err, "authz")
-	}
-	tx, isTx := db.(database.Tx)
-	if (s.cache != nil || s.credentials != nil) && !isTx {
-		switch db.(type) {
-		case bun.Tx, *bun.Tx:
-			return errors.New("authz: erase with Cache or Credentials needs a database.Tx: post-commit hooks must run after commit")
-		}
-	}
-	_, err := db.NewDelete().Model((*assignmentRow)(nil)).
-		Where("subject_type = ? AND subject_id = ?", ref.Type, ref.ID).Exec(ctx)
-	if err != nil {
-		return errors.Wrap(err, "authz: erase")
-	}
-	if s.cache != nil {
-		tag := s.subjectTag(ref)
-		if isTx {
-			tx.AfterCommit(func(ctx context.Context) error { return s.cache.Invalidate(ctx, tag) })
-		} else if err := s.cache.Invalidate(ctx, tag); err != nil {
-			slog.ErrorContext(ctx, "invalidate cached permissions failed", "error", err, logging.AttrComponent, "authz")
-		}
-	}
-	if s.credentials != nil {
-		if isTx {
-			tx.AfterCommit(func(ctx context.Context) error { return s.credentials.RecheckSubject(ctx, ref) })
-		} else if err := s.credentials.RecheckSubject(ctx, ref); err != nil {
-			slog.ErrorContext(ctx, "recheck subject credentials failed", "error", err, logging.AttrComponent, "authz")
-		}
-	}
-	return nil
-}
-
-// Export 在 db 中读取主体 ref 在各个域中的角色，用于导出个人数据；签名与 privacy.Source 的 Export 相同。
-// 每个分配是一个对象：tenant（"" 为平台本身，* 为所有租户）、role（角色名称）、assigned_at。
-func (s *Store) Export(ctx context.Context, db bun.IDB, ref identity.Ref) (any, error) {
-	if err := ref.Validate(); err != nil {
-		return nil, errors.Wrap(err, "authz")
-	}
-	type exported struct {
-		Tenant     string    `bun:"tenant"      json:"tenant"`
-		Role       string    `bun:"role"        json:"role"`
-		AssignedAt time.Time `bun:"assigned_at" json:"assigned_at"`
-	}
-	out := []exported{}
-	err := db.NewSelect().TableExpr("authz_assignments AS a").
-		Join("JOIN authz_roles AS r ON r.id = a.role_id").
-		ColumnExpr("a.tenant, r.name AS role, a.created_at AS assigned_at").
-		Where("a.subject_type = ? AND a.subject_id = ?", ref.Type, ref.ID).
-		OrderExpr("a.tenant, r.name").Scan(ctx, &out)
-	if err != nil {
-		return nil, errors.Wrap(err, "authz: export")
-	}
-	return out, nil
-}
-
 // subjectTag 是主体 ref 在所有域中的权限缓存的 tag，分配变化时失效。
 func (s *Store) subjectTag(ref identity.Ref) string {
 	return s.prefix + "authz:subject:" + lengthPrefixed(string(ref.Type), ref.ID)
@@ -760,19 +561,29 @@ func (s *Store) rolesTag(tenant string) string {
 	return s.prefix + "authz:roles:" + tenant
 }
 
+// afterCommitter 表示支持在事务提交后执行回调的数据库连接。
+type afterCommitter interface {
+	AfterCommit(func(context.Context) error)
+}
+
+// afterCommit 在 db 支持提交后钩子时登记 fn 到外层事务提交后执行，否则立即执行并记录错误日志。
+func afterCommit(ctx context.Context, db bun.IDB, fn func(context.Context) error, errMsg string) {
+	if ac, ok := db.(afterCommitter); ok {
+		ac.AfterCommit(fn)
+		return
+	}
+	if err := fn(ctx); err != nil {
+		slog.ErrorContext(ctx, errMsg, "error", err, logging.AttrComponent, "authz")
+	}
+}
+
 // invalidate 在修改提交之后使 tags 的缓存失效。Store 建在 database.Tx 上时登记到外层事务提交之后。
 // 修改已经生效，所以失效失败只记录日志，旧的权限在缓存过期后消失。
 func (s *Store) invalidate(ctx context.Context, tags ...string) {
 	if s.cache == nil {
 		return
 	}
-	if tx, ok := s.db.(database.Tx); ok {
-		tx.AfterCommit(func(ctx context.Context) error { return s.cache.Invalidate(ctx, tags...) })
-		return
-	}
-	if err := s.cache.Invalidate(ctx, tags...); err != nil {
-		slog.ErrorContext(ctx, "invalidate cached permissions failed", "error", err, logging.AttrComponent, "authz")
-	}
+	afterCommit(ctx, s.db, func(ctx context.Context) error { return s.cache.Invalidate(ctx, tags...) }, "invalidate cached permissions failed")
 }
 
 // recheckSubject 在提交之后通知所有实例立即复查主体 ref 的长连接凭据。
@@ -780,13 +591,7 @@ func (s *Store) recheckSubject(ctx context.Context, ref identity.Ref) {
 	if s.credentials == nil {
 		return
 	}
-	if tx, ok := s.db.(database.Tx); ok {
-		tx.AfterCommit(func(ctx context.Context) error { return s.credentials.RecheckSubject(ctx, ref) })
-		return
-	}
-	if err := s.credentials.RecheckSubject(ctx, ref); err != nil {
-		slog.ErrorContext(ctx, "recheck subject credentials failed", "error", err, logging.AttrComponent, "authz")
-	}
+	afterCommit(ctx, s.db, func(ctx context.Context) error { return s.credentials.RecheckSubject(ctx, ref) }, "recheck subject credentials failed")
 }
 
 // recheckTenant 在提交之后通知所有实例立即复查租户 tenant 中的长连接凭据。
@@ -794,13 +599,7 @@ func (s *Store) recheckTenant(ctx context.Context, tenant string) {
 	if s.credentials == nil {
 		return
 	}
-	if tx, ok := s.db.(database.Tx); ok {
-		tx.AfterCommit(func(ctx context.Context) error { return s.credentials.RecheckTenant(ctx, tenant) })
-		return
-	}
-	if err := s.credentials.RecheckTenant(ctx, tenant); err != nil {
-		slog.ErrorContext(ctx, "recheck tenant credentials failed", "error", err, logging.AttrComponent, "authz")
-	}
+	afterCommit(ctx, s.db, func(ctx context.Context) error { return s.credentials.RecheckTenant(ctx, tenant) }, "recheck tenant credentials failed")
 }
 
 // lengthPrefixed 把各部分连接成没有歧义的缓存键：每部分前面加上它的长度。
@@ -814,174 +613,20 @@ func lengthPrefixed(parts ...string) string {
 	return b.String()
 }
 
-// RolesOf 返回主体 ref 在 tenant 这个域中直接分配的角色，不包括 AllTenants 中的角色。
-func (s *Store) RolesOf(ctx context.Context, ref identity.Ref, tenant string) ([]Role, error) {
-	if ref.IsZero() {
-		return nil, nil
-	}
-	members, err := s.members(ctx, tenant, ref)
-	if err != nil || len(members) == 0 {
-		return nil, err
-	}
-	return members[0].Roles, nil
-}
-
-// Members 返回在 tenant 这个域中有角色的全部主体及其角色，按主体的类型和 ID 排序，供成员管理界面使用。
-func (s *Store) Members(ctx context.Context, tenant string) ([]Member, error) {
-	return s.members(ctx, tenant, identity.Ref{})
-}
-
-// members 返回 tenant 中的成员；ref 不为零值时只返回这个主体。
-func (s *Store) members(ctx context.Context, tenant string, ref identity.Ref) ([]Member, error) {
-	q := s.db.NewSelect().Model((*assignmentRow)(nil)).Column("subject_type", "subject_id", "role_id").Where("tenant = ?", tenant)
-	if !ref.IsZero() {
-		q = q.Where("subject_type = ? AND subject_id = ?", ref.Type, ref.ID)
-	}
-	var rows []assignmentRow
-	if err := q.Scan(ctx, &rows); err != nil {
-		return nil, errors.Wrap(err, "authz: members")
-	}
-	if len(rows) == 0 {
-		return nil, nil
-	}
-	ids := make([]uuid.UUID, len(rows))
-	for i, r := range rows {
-		ids[i] = r.RoleID
-	}
-	roles, err := s.loadRoles(ctx, s.db.NewSelect().Model((*roleRow)(nil)).Where("id IN (?)", bun.List(ids)))
-	if err != nil {
-		return nil, err
-	}
-	byID := make(map[string]Role, len(roles))
-	for _, r := range roles {
-		byID[r.ID] = r
-	}
-	bySubject := map[identity.Ref][]Role{}
-	for _, r := range rows {
-		ref := identity.Ref{Type: identity.SubjectType(r.SubjectType), ID: r.SubjectID}
-		bySubject[ref] = append(bySubject[ref], byID[r.RoleID.String()])
-	}
-	members := make([]Member, 0, len(bySubject))
-	for ref, roles := range bySubject {
-		slices.SortFunc(roles, func(a, b Role) int { return cmp.Or(cmp.Compare(a.Tenant, b.Tenant), cmp.Compare(a.Name, b.Name)) })
-		members = append(members, Member{Subject: ref, Roles: roles})
-	}
-	slices.SortFunc(members, func(a, b Member) int {
-		return cmp.Or(cmp.Compare(a.Subject.Type, b.Subject.Type), cmp.Compare(a.Subject.ID, b.Subject.ID))
-	})
-	return members, nil
-}
-
-// Tenants 返回主体 ref 有角色的全部租户，按 ID 排序，不包括平台和 AllTenants，供租户切换界面使用。
-func (s *Store) Tenants(ctx context.Context, ref identity.Ref) ([]string, error) {
-	var tenants []string
-	err := s.db.NewSelect().Model((*assignmentRow)(nil)).Distinct().Column("tenant").
-		Where("subject_type = ? AND subject_id = ?", ref.Type, ref.ID).Where("tenant NOT IN (?)", bun.List([]string{"", AllTenants})).
-		OrderExpr("tenant").Scan(ctx, &tenants)
-	return tenants, errors.Wrap(err, "authz: tenants")
-}
-
-// RoleMemberCounts 统计域 tenant 中每个角色分配给多少个主体，返回 role_id -> count 映射。
-func (s *Store) RoleMemberCounts(ctx context.Context, tenant string) (map[string]int, error) {
-	var rows []struct {
-		RoleID uuid.UUID `bun:"role_id"`
-		Count  int       `bun:"count"`
-	}
-	err := s.db.NewSelect().Model((*assignmentRow)(nil)).
-		Column("role_id").
-		ColumnExpr("COUNT(DISTINCT (subject_type, subject_id)) AS count").
-		Where("tenant = ?", tenant).
-		GroupExpr("role_id").
-		Scan(ctx, &rows)
-	if err != nil {
-		return nil, errors.Wrap(err, "authz: role member counts")
-	}
-	out := make(map[string]int, len(rows))
-	for _, r := range rows {
-		out[r.RoleID.String()] = r.Count
-	}
-	return out, nil
-}
-
-// TenantCounts 批量统计一组主体 refs 各自加入了多少个租户（不包含平台域 "" 与 AllTenants），返回 ref -> count 映射。
-func (s *Store) TenantCounts(ctx context.Context, refs []identity.Ref) (map[identity.Ref]int, error) {
-	out := make(map[identity.Ref]int, len(refs))
-	if len(refs) == 0 {
-		return out, nil
-	}
-	byType := map[identity.SubjectType][]string{}
-	for _, ref := range refs {
-		if !ref.IsZero() {
-			byType[ref.Type] = append(byType[ref.Type], ref.ID)
-		}
-	}
-	for typ, ids := range byType {
-		var rows []struct {
-			SubjectID string `bun:"subject_id"`
-			Count     int    `bun:"count"`
-		}
-		err := s.db.NewSelect().Model((*assignmentRow)(nil)).
-			Column("subject_id").
-			ColumnExpr("COUNT(DISTINCT tenant) AS count").
-			Where("subject_type = ? AND subject_id IN (?)", typ, bun.List(ids)).
-			Where("tenant NOT IN (?)", bun.List([]string{"", AllTenants})).
-			GroupExpr("subject_id").
-			Scan(ctx, &rows)
-		if err != nil {
-			return nil, errors.Wrap(err, "authz: tenant counts")
-		}
-		for _, r := range rows {
-			out[identity.Ref{Type: typ, ID: r.SubjectID}] = r.Count
-		}
-	}
-	return out, nil
-}
-
-// RoleNames 批量返回在域 tenant 中（或全局域 "" 中）指定角色 ids 对应的角色名称，返回 role_id -> name 映射。
-func (s *Store) RoleNames(ctx context.Context, tenant string, ids []string) (map[string]string, error) {
-	out := make(map[string]string, len(ids))
-	if len(ids) == 0 {
-		return out, nil
-	}
-	parsed := make([]uuid.UUID, 0, len(ids))
-	for _, raw := range ids {
-		if id, err := uuid.Parse(raw); err == nil {
-			parsed = append(parsed, id)
-		}
-	}
-	if len(parsed) == 0 {
-		return out, nil
-	}
-	var rows []roleRow
-	q := s.db.NewSelect().Model(&rows).Column("id", "name").Where("id IN (?)", bun.List(parsed))
-	if tenant == "" {
-		q = q.Where("tenant = ''")
-	} else {
-		q = q.Where("(tenant = ? OR tenant = '')", tenant)
-	}
-	if err := q.Scan(ctx); err != nil {
-		return nil, errors.Wrap(err, "authz: role names")
-	}
-	for _, r := range rows {
-		out[r.ID.String()] = r.Name
-	}
-	return out, nil
-}
-
 // checkRole 检查角色的租户、名称和权限。租户自定义角色不能授予平台域（identity.DomainPlatform）权限。
 func (s *Store) checkRole(r Role) error {
 	if r.Tenant == AllTenants {
-		return ErrInvalid.New(errorx.Public("field", "tenant"))
+		return ErrInvalid.New(errorx.Field("tenant"))
 	}
 	if err := checkName(r.Name, "name"); err != nil {
 		return err
 	}
 	for _, p := range r.Permissions {
 		if !s.known(p) {
-			return ErrInvalid.New(errorx.Public("field", "permissions"), errorx.Public("permission", p))
+			return ErrInvalid.New(errorx.Field("permissions"), errorx.Public("permission", p))
 		}
 		if r.Tenant != "" && s.matchesDomain(p, identity.DomainPlatform) {
-			return ErrInvalid.New(errorx.Public("field", "permissions"), errorx.Public("permission", p))
+			return ErrInvalid.New(errorx.Field("permissions"), errorx.Public("permission", p))
 		}
 	}
 	return nil
@@ -1016,7 +661,7 @@ func (s *Store) known(perm string) bool {
 // checkName 检查名称非空且不含空白。
 func checkName(name, field string) error {
 	if name == "" || strings.ContainsFunc(name, unicode.IsSpace) {
-		return ErrInvalid.New(errorx.Public("field", field))
+		return ErrInvalid.New(errorx.Field(field))
 	}
 	return nil
 }

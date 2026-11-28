@@ -3,22 +3,20 @@ package search
 import (
 	"context"
 
-	"github.com/cockroachdb/errors"
 	"github.com/google/uuid"
 	"github.com/uptrace/bun"
 
-	"github.com/go-tenon/tenon/database"
 	"github.com/go-tenon/tenon/errorx"
 	"github.com/go-tenon/tenon/identity"
+	"github.com/go-tenon/tenon/internal/indexversion"
 	"github.com/go-tenon/tenon/operation"
-	"github.com/go-tenon/tenon/queue"
 )
 
 // errSuperseded 表示重建已被之后发起的重建取代，操作变为 failed，Error 是 search.reindex_superseded。
 var errSuperseded = errorx.Define(errorx.Conflict, "search.reindex_superseded")
 
 // ReindexBatch 是重建时 ScanFunc 一次返回的 key 数，每处理完一批保存一次进度。
-const ReindexBatch = 500
+const ReindexBatch = indexversion.ReindexBatch
 
 // ScanFunc 按应用自己的稳定顺序（例如主键）返回 after 之后的最多 limit 个 key；after 为空时从头开始，
 // 返回空时结束。重建用它列出所有可能有文档的 key，每个 key 再用 LoadFunc 读取，读不到文档的 key 直接跳过。
@@ -37,86 +35,21 @@ type ScanFunc func(ctx context.Context, db bun.IDB, after string, limit int) ([]
 // 正在进行的重建被新的重建取代，它的操作变为 failed，Error 是 search.reindex_superseded。
 // 文档无法建索引的 key 计为失败的单位，其他 key 照常处理。
 func (ix *Index[D]) Reindex(ctx context.Context, tx bun.IDB, ops *operation.Service, owner identity.Subject) (*operation.Operation, error) {
-	op, err := ops.Start(ctx, tx, owner, "search.reindex."+ix.name)
-	if err != nil {
-		return nil, err
-	}
-	if _, err := indexes.StartBuild(ctx, tx, ix.name, op.ID); err != nil {
-		return nil, err
-	}
-	if err := ix.reindex.Publish(ctx, tx, op.ID); err != nil {
-		return nil, errors.Wrapf(err, "search: publish %s reindex", ix.name)
-	}
-	return op, nil
+	return indexes.Reindex(ctx, tx, ops, owner, "search", ix.name, ix.reindex)
 }
 
 // rebuild 执行操作 id 的重建。
 func (ix *Index[D]) rebuild(ctx context.Context, db *bun.DB, ops *operation.Service, load LoadFunc[D], scan ScanFunc, id uuid.UUID) error {
-	// 先清理之前被取代或者切换后没有删完的版本
-	if err := dropStale(ctx, db, ix.name); err != nil {
-		return err
-	}
-	err := ops.Run(ctx, id, func(ctx context.Context, r *operation.Run) error {
-		b, err := indexes.CurrentBuild(ctx, db, ix.name, id, false)
-		if err != nil {
-			return err
-		}
-		version, after := int(b.Building.Int64), ""
-		if b.LastKey != nil {
-			after = *b.LastKey
-		}
-		op := r.Operation()
-		total, processed := op.Total, op.Processed
-		if after == "" {
-			if total, err = indexes.CountKeys(ctx, db, ix.name); err != nil {
-				return err
-			}
-			r.SetTotal(total)
-		}
-		for {
-			keys, err := scan(ctx, db, after, ReindexBatch)
-			if err != nil {
-				return errors.Wrapf(err, "search: scan %s", ix.name)
-			}
-			if len(keys) == 0 {
-				break
-			}
-			if keys[len(keys)-1] == after {
-				return queue.Permanent(errors.Newf("search: scan of %s returned %q again after it", ix.name, after))
-			}
-			failed := 0
-			for _, key := range keys {
-				if err := checkKey(key); err != nil {
-					return queue.Permanent(err)
-				}
-				err := ix.refresh(ctx, db, load, key, version)
-				if errors.Is(err, errInvalid) {
-					failed++
-				} else if err != nil {
-					return err
-				}
-			}
-			after = keys[len(keys)-1]
-			processed += len(keys)
-			r.Add(len(keys), failed)
-			if processed > total {
-				total = processed // 预计的个数来自原来的索引，可能偏少
-				r.SetTotal(total)
-			}
-			err = r.Save(ctx, func(ctx context.Context, tx database.Tx) error {
-				return indexes.SaveProgress(ctx, tx, ix.name, id, after)
-			})
-			if err != nil {
-				return err
-			}
-		}
-		return r.Complete(ctx, func(ctx context.Context, tx database.Tx) error {
-			return indexes.FinishBuild(ctx, tx, ix.name, id)
-		})
-	}, nil)
-	if err != nil {
-		return err
-	}
-	// 切换之后删除原来的版本；失败时任务重试，Run 跳过已经结束的操作，直接回到这里
-	return dropStale(ctx, db, ix.name)
+	return indexes.Rebuild(ctx, db, ops, ix.name, id, indexversion.RebuildConfig{
+		Prefix:    "search",
+		Invalid:   errInvalid,
+		DropStale: func(ctx context.Context) error { return dropStale(ctx, db, ix.name) },
+		CheckKey:  checkKey,
+		Scan: func(ctx context.Context, after string, limit int) ([]string, error) {
+			return scan(ctx, db, after, limit)
+		},
+		Refresh: func(ctx context.Context, key string, version int) error {
+			return ix.refresh(ctx, db, load, key, version)
+		},
+	})
 }

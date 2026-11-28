@@ -27,7 +27,6 @@ var txStoreCtors = map[string]string{
 	"apitoken": "NewStore",
 	"authz":    "NewStore",
 	"feature":  "NewStore",
-	"login":    "New",
 	"settings": "New",
 }
 
@@ -40,7 +39,7 @@ type maxBodySite struct {
 
 // CheckWiring 用静态分析检查项目中常见的框架装配遗漏和反模式：
 //   - httpx.Serve 未传入 httpx.OnReady / httpcmd.ServeOptions，导致不停机升级提前上报就绪；
-//   - 在 database.RunInTx 事务回调中用 tx 重新构造 store（apitoken/authz/feature/login/settings），丢弃缓存和凭据复查选项；
+//   - 在 database.RunInTx 事务回调中用 tx 重新构造 store（apitoken/authz/feature/settings），丢弃缓存和凭据复查选项；
 //   - 手写 "search.sync." 或 "search.reindex." 队列主题字符串（应当调用 Index.SyncTopic() / Index.ReindexTopic()）；
 //   - 构造临时 pglimit.New(...).Cleanup / pglock.New(...).Cleanup（应当直接传入包级 Cleanup(db)）；
 //   - 操作设置超过 1 MiB 的 MaxBodyBytes 但项目未配置 httpx.BodyLimitFor 或自定义 httpx.BodyLimit；

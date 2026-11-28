@@ -51,11 +51,11 @@ func Document(doc *huma.OpenAPI, events ...Documented) {
 // headers 返回 Standard Webhooks 的请求头。
 func headers() []*huma.Param {
 	return []*huma.Param{
-		{Name: "webhook-id", In: "header", Required: true, Schema: &huma.Schema{Type: huma.TypeString},
+		{Name: HeaderID, In: "header", Required: true, Schema: &huma.Schema{Type: huma.TypeString},
 			Description: "Event ID. Unchanged across retries; use it to deduplicate."},
-		{Name: "webhook-timestamp", In: "header", Required: true, Schema: &huma.Schema{Type: huma.TypeString, Pattern: "^[0-9]+$"},
+		{Name: HeaderTimestamp, In: "header", Required: true, Schema: &huma.Schema{Type: huma.TypeString, Pattern: "^[0-9]+$"},
 			Description: "Send time in Unix seconds."},
-		{Name: "webhook-signature", In: "header", Required: true, Schema: &huma.Schema{Type: huma.TypeString},
+		{Name: HeaderSignature, In: "header", Required: true, Schema: &huma.Schema{Type: huma.TypeString},
 			Description: "Space-separated v1,<base64 HMAC-SHA256 of id.timestamp.body>; more than one while a secret is being rotated."},
 	}
 }

@@ -27,6 +27,7 @@ import (
 	goi18n "github.com/nicksnyder/go-i18n/v2/i18n"
 	"github.com/uptrace/bun"
 
+	"github.com/go-tenon/tenon/database"
 	"github.com/go-tenon/tenon/filesystem"
 	"github.com/go-tenon/tenon/i18n"
 	"github.com/go-tenon/tenon/identity"
@@ -70,6 +71,9 @@ type Service struct {
 // New 返回导入服务。ops 记录导入的状态和进度；files 保存上传的文件；languages 是应用的语言目录，
 // Process 用它按发起导入的请求的语言翻译验证提示，为 nil 时提示不翻译。
 func New(db *bun.DB, ops *operation.Service, files *filesystem.Service, languages *goi18n.Bundle) *Service {
+	if db == nil || ops == nil || files == nil {
+		panic("imports: nil dependency")
+	}
 	return &Service{db: db, ops: ops, files: files, languages: languages}
 }
 
@@ -125,7 +129,7 @@ func (s *Service) Get(ctx context.Context, owner identity.Subject, id uuid.UUID)
 // load 读取导入的文件和行号，不存在时返回 nil。
 func (s *Service) load(ctx context.Context, id uuid.UUID) (*Import, error) {
 	imp := new(Import)
-	err := s.db.NewSelect().Model(imp).Where("operation_id = ?", id).Scan(ctx)
+	err := s.db.NewSelect().Model(imp).Where("operation_id = ?", id).Scan(database.Primary(ctx))
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}

@@ -55,15 +55,11 @@ func (s *Server) register(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	var req registration
 	if err := json.NewDecoder(io.LimitReader(r.Body, maxRegistration)).Decode(&req); err != nil {
-		writeRegistrationError(w, "invalid_client_metadata", "the request body must be a JSON object")
+		writeTokenError(w, http.StatusBadRequest, "invalid_client_metadata", "the request body must be a JSON object")
 		return
 	}
-	if msg := checkRegistration(req); msg != "" {
-		code := "invalid_client_metadata"
-		if strings.HasPrefix(msg, "redirect") {
-			code = "invalid_redirect_uri"
-		}
-		writeRegistrationError(w, code, msg)
+	if te := checkRegistration(req); te != nil {
+		writeTokenError(w, http.StatusBadRequest, te.Error, te.Description)
 		return
 	}
 	now := time.Now().UTC()
@@ -91,28 +87,27 @@ func (s *Server) register(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// checkRegistration 检查注册请求，返回不合格的原因；合格时返回空字符串。
-func checkRegistration(req registration) string {
+// checkRegistration 检查注册请求，不合格时返回带 RFC 7591 错误码的 tokenError，合格时返回 nil。
+func checkRegistration(req registration) *tokenError {
 	switch {
 	case len(req.RedirectURIs) == 0 || len(req.RedirectURIs) > maxRedirectURIs:
-		return "redirect_uris must have 1 to 10 entries"
+		return &tokenError{"invalid_redirect_uri", "redirect_uris must have 1 to 10 entries"}
 	case req.TokenEndpointAuthMethod != "" && req.TokenEndpointAuthMethod != "none":
-		return "only public clients are supported: token_endpoint_auth_method must be none"
+		return &tokenError{"invalid_client_metadata", "only public clients are supported: token_endpoint_auth_method must be none"}
 	case len(req.GrantTypes) > 0 && !slices.Contains(req.GrantTypes, "authorization_code"):
-		return "grant_types must include authorization_code"
+		return &tokenError{"invalid_client_metadata", "grant_types must include authorization_code"}
 	case len(req.ResponseTypes) > 0 && !slices.Contains(req.ResponseTypes, "code"):
-		return "response_types must include code"
+		return &tokenError{"invalid_client_metadata", "response_types must include code"}
 	case utf8.RuneCountInString(req.ClientName) > maxClientName || strings.ContainsAny(req.ClientName, "\r\n"):
-		return "client_name must be a single line of at most 100 characters"
+		return &tokenError{"invalid_client_metadata", "client_name must be a single line of at most 100 characters"}
 	}
 	for _, raw := range req.RedirectURIs {
 		u, err := url.Parse(raw)
-		if err != nil || u.Host == "" || u.Fragment != "" || u.User != nil ||
-			(u.Scheme != "https" && !(u.Scheme == "http" && loopback(u.Hostname()))) {
-			return "redirect_uris must be https URLs, or http URLs on localhost"
+		if err != nil || u.Host == "" || u.Fragment != "" || u.User != nil || !isSecureOrLoopback(u) {
+			return &tokenError{"invalid_redirect_uri", "redirect_uris must be https URLs, or http URLs on localhost"}
 		}
 	}
-	return ""
+	return nil
 }
 
 // registered 返回动态注册的客户端 id，并记录它被用于授权；不存在时返回 nil。
@@ -149,9 +144,4 @@ func (s *Server) CleanupClients(keep time.Duration) func(ctx context.Context, li
 		n, err := res.RowsAffected()
 		return int(n), errors.Wrap(err, "oauthserver: cleanup clients")
 	}
-}
-
-// writeRegistrationError 输出动态注册的错误响应。
-func writeRegistrationError(w http.ResponseWriter, code, description string) {
-	writeTokenError(w, http.StatusBadRequest, code, description)
 }
