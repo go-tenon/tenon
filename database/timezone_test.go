@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/go-tenon/tenon/database/dbtest"
+	"github.com/go-tenon/tenon/v2/database/dbtest"
 )
 
 // 读出的 timestamptz 在 UTC 中，与进程的本地时区无关。修改了 time.Local，串行运行。

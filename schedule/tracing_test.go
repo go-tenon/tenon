@@ -12,8 +12,8 @@ import (
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 	"go.opentelemetry.io/otel/trace"
 
-	"github.com/go-tenon/tenon/schedule"
-	"github.com/go-tenon/tenon/schedule/scheduletest"
+	"github.com/go-tenon/tenon/v2/schedule"
+	"github.com/go-tenon/tenon/v2/schedule/scheduletest"
 )
 
 func TestTracing(t *testing.T) {

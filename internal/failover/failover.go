@@ -9,7 +9,7 @@ import (
 
 	"github.com/cockroachdb/errors"
 
-	"github.com/go-tenon/tenon/logging"
+	"github.com/go-tenon/tenon/v2/logging"
 )
 
 // DefaultCooldown 是 Options.Cooldown 不大于 0 时，一个目标失败后被排到最后的时长。

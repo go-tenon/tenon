@@ -13,7 +13,7 @@ import (
 	"github.com/cockroachdb/errors"
 	"github.com/danielgtaylor/huma/v2"
 
-	"github.com/go-tenon/tenon/identity"
+	"github.com/go-tenon/tenon/v2/identity"
 )
 
 // schemaKeys 是 schemas.ts 保留的 JSON Schema 关键字：类型、结构和校验规则。说明、示例等只供阅读的字段不保留。

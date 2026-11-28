@@ -5,7 +5,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/go-tenon/tenon/realtime"
+	"github.com/go-tenon/tenon/v2/realtime"
 )
 
 var _ realtime.PresenceStore = (*Presence)(nil)

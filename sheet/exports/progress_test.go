@@ -12,13 +12,13 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 
-	"github.com/go-tenon/tenon/broadcast"
-	"github.com/go-tenon/tenon/broadcast/broadcasttest"
-	"github.com/go-tenon/tenon/httpx/rest"
-	"github.com/go-tenon/tenon/identity"
-	"github.com/go-tenon/tenon/operation"
-	"github.com/go-tenon/tenon/sheet"
-	"github.com/go-tenon/tenon/sheet/exports"
+	"github.com/go-tenon/tenon/v2/broadcast"
+	"github.com/go-tenon/tenon/v2/broadcast/broadcasttest"
+	"github.com/go-tenon/tenon/v2/httpx/rest"
+	"github.com/go-tenon/tenon/v2/identity"
+	"github.com/go-tenon/tenon/v2/operation"
+	"github.com/go-tenon/tenon/v2/sheet"
+	"github.com/go-tenon/tenon/v2/sheet/exports"
 )
 
 func TestProgressSSEAndBroadcastSaved(t *testing.T) {

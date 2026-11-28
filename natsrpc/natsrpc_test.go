@@ -16,13 +16,13 @@ import (
 	"github.com/nats-io/nats.go"
 	"github.com/nats-io/nats.go/micro"
 
-	"github.com/go-tenon/tenon/errorx"
-	"github.com/go-tenon/tenon/i18n"
-	"github.com/go-tenon/tenon/identity"
-	"github.com/go-tenon/tenon/internal/natstest"
-	"github.com/go-tenon/tenon/logging"
-	"github.com/go-tenon/tenon/logging/logtest"
-	"github.com/go-tenon/tenon/natsrpc"
+	"github.com/go-tenon/tenon/v2/errorx"
+	"github.com/go-tenon/tenon/v2/i18n"
+	"github.com/go-tenon/tenon/v2/identity"
+	"github.com/go-tenon/tenon/v2/internal/natstest"
+	"github.com/go-tenon/tenon/v2/logging"
+	"github.com/go-tenon/tenon/v2/logging/logtest"
+	"github.com/go-tenon/tenon/v2/natsrpc"
 )
 
 var errSlugTaken = errorx.Define(errorx.Conflict, "article.slug_taken")

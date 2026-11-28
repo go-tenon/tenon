@@ -6,7 +6,7 @@ import (
 	"testing"
 	"testing/fstest"
 
-	"github.com/go-tenon/tenon/database/dbtest"
+	"github.com/go-tenon/tenon/v2/database/dbtest"
 )
 
 // recordingTB 捕获 CheckSchema 与 CheckComments 报告的错误，而不使外层测试失败。

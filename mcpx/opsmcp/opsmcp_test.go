@@ -15,15 +15,15 @@ import (
 	"github.com/nats-io/nats.go/jetstream"
 	"github.com/redis/go-redis/v9"
 
-	"github.com/go-tenon/tenon/database"
-	"github.com/go-tenon/tenon/database/dbtest"
-	"github.com/go-tenon/tenon/doctor"
-	"github.com/go-tenon/tenon/identity"
-	"github.com/go-tenon/tenon/mcpx"
-	"github.com/go-tenon/tenon/mcpx/mcpxtest"
-	"github.com/go-tenon/tenon/mcpx/opsmcp"
-	"github.com/go-tenon/tenon/queue"
-	"github.com/go-tenon/tenon/schedule"
+	"github.com/go-tenon/tenon/v2/database"
+	"github.com/go-tenon/tenon/v2/database/dbtest"
+	"github.com/go-tenon/tenon/v2/doctor"
+	"github.com/go-tenon/tenon/v2/identity"
+	"github.com/go-tenon/tenon/v2/mcpx"
+	"github.com/go-tenon/tenon/v2/mcpx/mcpxtest"
+	"github.com/go-tenon/tenon/v2/mcpx/opsmcp"
+	"github.com/go-tenon/tenon/v2/queue"
+	"github.com/go-tenon/tenon/v2/schedule"
 )
 
 // fakeScheduleStore 是用于测试 ops_schedule_status 的内存调度状态存储。

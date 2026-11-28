@@ -7,7 +7,7 @@ import (
 
 	"github.com/cockroachdb/errors"
 
-	"github.com/go-tenon/tenon/doctor"
+	"github.com/go-tenon/tenon/v2/doctor"
 )
 
 func TestCheckPGVersion(t *testing.T) {

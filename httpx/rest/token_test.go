@@ -10,9 +10,9 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/go-chi/chi/v5"
 
-	"github.com/go-tenon/tenon/httpx"
-	"github.com/go-tenon/tenon/httpx/rest"
-	"github.com/go-tenon/tenon/identity"
+	"github.com/go-tenon/tenon/v2/httpx"
+	"github.com/go-tenon/tenon/v2/httpx/rest"
+	"github.com/go-tenon/tenon/v2/identity"
 )
 
 // tokenAPI 返回一个 GET 和一个 POST 都要求 token 的 API，响应体是主体的 ID。

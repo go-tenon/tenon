@@ -14,7 +14,7 @@ import (
 	goi18n "github.com/nicksnyder/go-i18n/v2/i18n"
 	"go.yaml.in/yaml/v4"
 
-	"github.com/go-tenon/tenon/cmd/tenon/internal/project"
+	"github.com/go-tenon/tenon/v2/cmd/tenon/internal/project"
 )
 
 // LocalesDir 是项目的翻译文件所在的目录。前端的界面文字是其中的 <前端>.<语言>.yaml，例如 web.zh-CN.yaml。

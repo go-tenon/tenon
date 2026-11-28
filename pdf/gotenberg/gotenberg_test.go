@@ -11,9 +11,9 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/go-tenon/tenon/errorx"
-	"github.com/go-tenon/tenon/pdf"
-	"github.com/go-tenon/tenon/pdf/gotenberg"
+	"github.com/go-tenon/tenon/v2/errorx"
+	"github.com/go-tenon/tenon/v2/pdf"
+	"github.com/go-tenon/tenon/v2/pdf/gotenberg"
 )
 
 func html(s string) []byte { return []byte(s) }

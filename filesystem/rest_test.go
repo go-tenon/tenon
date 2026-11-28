@@ -15,9 +15,9 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/google/uuid"
 
-	"github.com/go-tenon/tenon/filesystem"
-	"github.com/go-tenon/tenon/httpx/rest"
-	"github.com/go-tenon/tenon/identity"
+	"github.com/go-tenon/tenon/v2/filesystem"
+	"github.com/go-tenon/tenon/v2/httpx/rest"
+	"github.com/go-tenon/tenon/v2/identity"
 )
 
 // 以下输入、输出和处理器与 docs/libraries/filesystem.md 中 REST 一节的示例保持一致。

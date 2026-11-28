@@ -7,8 +7,8 @@ import (
 
 	"github.com/cockroachdb/errors"
 
-	"github.com/go-tenon/tenon/broadcast"
-	"github.com/go-tenon/tenon/identity"
+	"github.com/go-tenon/tenon/v2/broadcast"
+	"github.com/go-tenon/tenon/v2/identity"
 )
 
 // Params 是频道名中 {name} 占位符匹配到的值。

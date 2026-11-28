@@ -11,11 +11,11 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"github.com/go-tenon/tenon/cmd/tenon/internal/agents"
-	"github.com/go-tenon/tenon/cmd/tenon/internal/deploy"
-	"github.com/go-tenon/tenon/cmd/tenon/internal/dev"
-	"github.com/go-tenon/tenon/cmd/tenon/internal/devmcp"
-	"github.com/go-tenon/tenon/cmd/tenon/internal/project"
+	"github.com/go-tenon/tenon/v2/cmd/tenon/internal/agents"
+	"github.com/go-tenon/tenon/v2/cmd/tenon/internal/deploy"
+	"github.com/go-tenon/tenon/v2/cmd/tenon/internal/dev"
+	"github.com/go-tenon/tenon/v2/cmd/tenon/internal/devmcp"
+	"github.com/go-tenon/tenon/v2/cmd/tenon/internal/project"
 )
 
 // connect 用框架的文档建一个项目目录，启动 tenon mcp 的服务并连上它。
@@ -403,7 +403,7 @@ import (
 	"net"
 	"net/http"
 
-	"github.com/go-tenon/tenon/httpx"
+	"github.com/go-tenon/tenon/v2/httpx"
 )
 
 func run(ctx context.Context, cfg httpx.Config, ln net.Listener, h http.Handler) {

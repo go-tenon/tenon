@@ -17,7 +17,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/go-tenon/tenon/logging"
+	"github.com/go-tenon/tenon/v2/logging"
 )
 
 // Record 是一条捕获的日志。

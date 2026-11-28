@@ -26,7 +26,7 @@ import (
 	"golang.org/x/mod/modfile"
 	"golang.org/x/tools/go/packages"
 
-	"github.com/go-tenon/tenon/httpx/rest"
+	"github.com/go-tenon/tenon/v2/httpx/rest"
 )
 
 // Header 是生成的每个文件的第一行；Write 只删除带这一行的旧文件。

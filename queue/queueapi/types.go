@@ -6,7 +6,7 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/go-tenon/tenon/page"
+	"github.com/go-tenon/tenon/v2/page"
 )
 
 // 框架的类型在 OpenAPI 中只用类型名（见 rest 的 schema 命名），所以这里的类型都以 Queue 开头。

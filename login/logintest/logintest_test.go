@@ -7,10 +7,10 @@ import (
 	"testing/synctest"
 	"time"
 
-	"github.com/go-tenon/tenon/database/dbtest"
-	"github.com/go-tenon/tenon/identity"
-	"github.com/go-tenon/tenon/login"
-	"github.com/go-tenon/tenon/login/logintest"
+	"github.com/go-tenon/tenon/v2/database/dbtest"
+	"github.com/go-tenon/tenon/v2/identity"
+	"github.com/go-tenon/tenon/v2/login"
+	"github.com/go-tenon/tenon/v2/login/logintest"
 )
 
 func TestOutbox(t *testing.T) {

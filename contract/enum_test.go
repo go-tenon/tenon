@@ -9,8 +9,8 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
-	"github.com/go-tenon/tenon/contract"
-	"github.com/go-tenon/tenon/enum"
+	"github.com/go-tenon/tenon/v2/contract"
+	"github.com/go-tenon/tenon/v2/enum"
 )
 
 type articleStatus string

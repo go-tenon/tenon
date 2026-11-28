@@ -8,8 +8,8 @@ import (
 	"testing/synctest"
 	"time"
 
-	"github.com/go-tenon/tenon/apitoken"
-	"github.com/go-tenon/tenon/identity"
+	"github.com/go-tenon/tenon/v2/apitoken"
+	"github.com/go-tenon/tenon/v2/identity"
 )
 
 const mcpResource = "https://blog.example.com/mcp"

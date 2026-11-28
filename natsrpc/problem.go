@@ -3,7 +3,7 @@ package natsrpc
 import (
 	"net/http"
 
-	"github.com/go-tenon/tenon/errorx"
+	"github.com/go-tenon/tenon/v2/errorx"
 )
 
 // 协议规定的请求头和响应头，见 docs/rpc/protocol.md。NATS 的请求头区分大小写。

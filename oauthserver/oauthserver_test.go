@@ -20,13 +20,13 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/uptrace/bun"
 
-	"github.com/go-tenon/tenon/apitoken"
-	"github.com/go-tenon/tenon/database/dbtest"
-	"github.com/go-tenon/tenon/httpx/rest"
-	"github.com/go-tenon/tenon/identity"
-	"github.com/go-tenon/tenon/mcpx"
-	"github.com/go-tenon/tenon/oauthserver"
-	"github.com/go-tenon/tenon/outbound/outboundtest"
+	"github.com/go-tenon/tenon/v2/apitoken"
+	"github.com/go-tenon/tenon/v2/database/dbtest"
+	"github.com/go-tenon/tenon/v2/httpx/rest"
+	"github.com/go-tenon/tenon/v2/identity"
+	"github.com/go-tenon/tenon/v2/mcpx"
+	"github.com/go-tenon/tenon/v2/oauthserver"
+	"github.com/go-tenon/tenon/v2/outbound/outboundtest"
 )
 
 const (

@@ -13,7 +13,7 @@ import (
 	"slices"
 	"sync"
 
-	"github.com/go-tenon/tenon/push"
+	"github.com/go-tenon/tenon/v2/push"
 )
 
 // Provider 记录收到的每一批推送，可并发使用，零值可用。

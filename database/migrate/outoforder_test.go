@@ -5,8 +5,8 @@ import (
 	"testing"
 	"testing/fstest"
 
-	"github.com/go-tenon/tenon/database/dbtest"
-	"github.com/go-tenon/tenon/database/migrate"
+	"github.com/go-tenon/tenon/v2/database/dbtest"
+	"github.com/go-tenon/tenon/v2/database/migrate"
 )
 
 // 与 Laravel 相同，后加入的更早的迁移（例如升级框架后发布的迁移）也会执行。

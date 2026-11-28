@@ -15,9 +15,9 @@ import (
 	"github.com/google/uuid"
 	"github.com/uptrace/bun"
 
-	"github.com/go-tenon/tenon/database"
-	"github.com/go-tenon/tenon/errorx"
-	"github.com/go-tenon/tenon/identity"
+	"github.com/go-tenon/tenon/v2/database"
+	"github.com/go-tenon/tenon/v2/errorx"
+	"github.com/go-tenon/tenon/v2/identity"
 )
 
 const (

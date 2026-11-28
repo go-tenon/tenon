@@ -30,11 +30,11 @@ import (
 	"github.com/google/uuid"
 	"github.com/uptrace/bun"
 
-	"github.com/go-tenon/tenon/database"
-	"github.com/go-tenon/tenon/filesystem"
-	"github.com/go-tenon/tenon/identity"
-	"github.com/go-tenon/tenon/operation"
-	"github.com/go-tenon/tenon/sheet"
+	"github.com/go-tenon/tenon/v2/database"
+	"github.com/go-tenon/tenon/v2/filesystem"
+	"github.com/go-tenon/tenon/v2/identity"
+	"github.com/go-tenon/tenon/v2/operation"
+	"github.com/go-tenon/tenon/v2/sheet"
 )
 
 // Export 是一次后台导出：嵌入的 Operation 是它的状态和进度，一行是一个单位；

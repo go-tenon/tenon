@@ -7,7 +7,7 @@ import (
 
 	"github.com/cockroachdb/errors"
 
-	"github.com/go-tenon/tenon/httpx/rest"
+	"github.com/go-tenon/tenon/v2/httpx/rest"
 )
 
 // settingsTS 生成 settings.ts：rest.API.Settings 声明的设置页面，字段的类型、枚举和是否必填取自保存接口的请求体，

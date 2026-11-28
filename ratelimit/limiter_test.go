@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/go-tenon/tenon/errorx"
-	"github.com/go-tenon/tenon/ratelimit"
+	"github.com/go-tenon/tenon/v2/errorx"
+	"github.com/go-tenon/tenon/v2/ratelimit"
 )
 
 // testName 返回随机的限流器名字，测试之间的配额相互独立，共用的存储中的数据可以保留。

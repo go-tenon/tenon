@@ -10,8 +10,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/go-tenon/tenon/contract"
-	"github.com/go-tenon/tenon/identity"
+	"github.com/go-tenon/tenon/v2/contract"
+	"github.com/go-tenon/tenon/v2/identity"
 )
 
 // heartbeatInterval 是 SSE 心跳（一行注释）的间隔，用于保持代理连接、尽早发现断开的客户端。

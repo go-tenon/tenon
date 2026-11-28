@@ -9,8 +9,8 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
-	"github.com/go-tenon/tenon/httpx/rest"
-	"github.com/go-tenon/tenon/identity"
+	"github.com/go-tenon/tenon/v2/httpx/rest"
+	"github.com/go-tenon/tenon/v2/identity"
 )
 
 // Confirmed 只能与认证方案一起使用，并在 OpenAPI 中记录有效期。行为见 apitoken 的 TestRequireConfirmed。

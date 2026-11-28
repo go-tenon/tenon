@@ -18,9 +18,9 @@ import (
 	"github.com/nats-io/nats.go"
 	"github.com/nats-io/nats.go/jetstream"
 
-	"github.com/go-tenon/tenon/identity"
-	"github.com/go-tenon/tenon/logging"
-	"github.com/go-tenon/tenon/realtime"
+	"github.com/go-tenon/tenon/v2/identity"
+	"github.com/go-tenon/tenon/v2/logging"
+	"github.com/go-tenon/tenon/v2/realtime"
 )
 
 var _ realtime.PresenceStore = (*Store)(nil)

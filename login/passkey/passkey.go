@@ -29,10 +29,10 @@ import (
 	"github.com/go-webauthn/webauthn/webauthn"
 	"github.com/uptrace/bun"
 
-	"github.com/go-tenon/tenon/crypt"
-	"github.com/go-tenon/tenon/errorx"
-	"github.com/go-tenon/tenon/identity"
-	"github.com/go-tenon/tenon/login"
+	"github.com/go-tenon/tenon/v2/crypt"
+	"github.com/go-tenon/tenon/v2/errorx"
+	"github.com/go-tenon/tenon/v2/identity"
+	"github.com/go-tenon/tenon/v2/login"
 )
 
 // Kind 是 passkey 在 login.Realm 中的登录标识类型。这个名称留给 passkey。

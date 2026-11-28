@@ -11,10 +11,10 @@ import (
 	"github.com/google/uuid"
 	"github.com/uptrace/bun"
 
-	"github.com/go-tenon/tenon/database/dbtest"
-	"github.com/go-tenon/tenon/queue"
-	"github.com/go-tenon/tenon/queue/queuecmd"
-	"github.com/go-tenon/tenon/queue/queuetest"
+	"github.com/go-tenon/tenon/v2/database/dbtest"
+	"github.com/go-tenon/tenon/v2/queue"
+	"github.com/go-tenon/tenon/v2/queue/queuecmd"
+	"github.com/go-tenon/tenon/v2/queue/queuetest"
 )
 
 // run 执行命令，返回每行按空白分隔的字段。

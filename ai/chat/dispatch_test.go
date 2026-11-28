@@ -15,14 +15,14 @@ import (
 	"trpc.group/trpc-go/trpc-agent-go/session/inmemory"
 	"trpc.group/trpc-go/trpc-agent-go/tool"
 
-	"github.com/go-tenon/tenon/ai/chat"
-	"github.com/go-tenon/tenon/ai/chat/chattest"
-	"github.com/go-tenon/tenon/broadcast"
-	"github.com/go-tenon/tenon/broadcast/broadcasttest"
-	"github.com/go-tenon/tenon/broadcast/natsbroadcast"
-	"github.com/go-tenon/tenon/internal/natstest"
-	"github.com/go-tenon/tenon/lock"
-	"github.com/go-tenon/tenon/lock/locktest"
+	"github.com/go-tenon/tenon/v2/ai/chat"
+	"github.com/go-tenon/tenon/v2/ai/chat/chattest"
+	"github.com/go-tenon/tenon/v2/broadcast"
+	"github.com/go-tenon/tenon/v2/broadcast/broadcasttest"
+	"github.com/go-tenon/tenon/v2/broadcast/natsbroadcast"
+	"github.com/go-tenon/tenon/v2/internal/natstest"
+	"github.com/go-tenon/tenon/v2/lock"
+	"github.com/go-tenon/tenon/v2/lock/locktest"
 )
 
 // deployment 是一个 web 实例（RunOnWorkers）和若干 worker 实例（Serve），共用对话存储、广播和锁。

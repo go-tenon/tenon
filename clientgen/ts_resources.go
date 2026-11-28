@@ -11,7 +11,7 @@ import (
 	"github.com/cockroachdb/errors"
 	"github.com/danielgtaylor/huma/v2"
 
-	"github.com/go-tenon/tenon/httpx/rest"
+	"github.com/go-tenon/tenon/v2/httpx/rest"
 )
 
 // resourcesTS 生成 resources.ts：rest.API.Resource 声明的资源，字段的类型、枚举和是否必填取自接口的 schema，

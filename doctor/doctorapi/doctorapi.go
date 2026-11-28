@@ -12,8 +12,8 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
-	"github.com/go-tenon/tenon/doctor"
-	"github.com/go-tenon/tenon/httpx/rest"
+	"github.com/go-tenon/tenon/v2/doctor"
+	"github.com/go-tenon/tenon/v2/httpx/rest"
 )
 
 // output 是自检接口的 JSON 响应包装。

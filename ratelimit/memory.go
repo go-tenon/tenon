@@ -5,7 +5,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/go-tenon/tenon/errorx"
+	"github.com/go-tenon/tenon/v2/errorx"
 )
 
 // defaultMaxMemoryKeys 是 Memory 默认保留的最大 key 数，防止随机 key 泛洪耗尽内存。

@@ -18,8 +18,8 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"github.com/go-tenon/tenon/identity"
-	"github.com/go-tenon/tenon/mcpx"
+	"github.com/go-tenon/tenon/v2/identity"
+	"github.com/go-tenon/tenon/v2/mcpx"
 )
 
 // token 是测试连接使用的 bearer token。

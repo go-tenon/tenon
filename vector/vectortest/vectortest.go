@@ -17,7 +17,7 @@ import (
 	"github.com/qdrant/go-client/qdrant"
 	"github.com/uptrace/bun"
 
-	"github.com/go-tenon/tenon/vector"
+	"github.com/go-tenon/tenon/v2/vector"
 )
 
 // EnvAddr 是测试 Qdrant 的 gRPC 地址所在的环境变量，例如 127.0.0.1:6334。

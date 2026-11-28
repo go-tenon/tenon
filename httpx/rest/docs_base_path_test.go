@@ -8,7 +8,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
-	"github.com/go-tenon/tenon/httpx/rest"
+	"github.com/go-tenon/tenon/v2/httpx/rest"
 )
 
 // TestDocsTemplatedBasePath 检查 API 挂在带参数的 BasePath 下时，文档页和 OpenAPI 文档中的地址换成这次请求实际的前缀；

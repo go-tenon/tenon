@@ -13,10 +13,10 @@ import (
 	"github.com/spf13/cobra"
 	"github.com/uptrace/bun"
 
-	"github.com/go-tenon/tenon/command"
-	"github.com/go-tenon/tenon/command/migratecmd"
-	"github.com/go-tenon/tenon/database"
-	"github.com/go-tenon/tenon/database/dbtest"
+	"github.com/go-tenon/tenon/v2/command"
+	"github.com/go-tenon/tenon/v2/command/migratecmd"
+	"github.com/go-tenon/tenon/v2/database"
+	"github.com/go-tenon/tenon/v2/database/dbtest"
 )
 
 type settings struct {

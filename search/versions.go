@@ -6,7 +6,7 @@ import (
 	"github.com/cockroachdb/errors"
 	"github.com/uptrace/bun"
 
-	"github.com/go-tenon/tenon/internal/indexversion"
+	"github.com/go-tenon/tenon/v2/internal/indexversion"
 )
 
 // indexes 是 search 的索引版本表，版本的规则见 indexversion。

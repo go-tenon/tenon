@@ -11,8 +11,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/go-tenon/tenon/cleanup"
-	"github.com/go-tenon/tenon/httpx"
+	"github.com/go-tenon/tenon/v2/cleanup"
+	"github.com/go-tenon/tenon/v2/httpx"
 )
 
 func TestServeDrainsBeforeCleanup(t *testing.T) {

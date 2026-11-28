@@ -7,9 +7,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/go-tenon/tenon/doctor"
-	"github.com/go-tenon/tenon/filesystem"
-	"github.com/go-tenon/tenon/filesystem/local"
+	"github.com/go-tenon/tenon/v2/doctor"
+	"github.com/go-tenon/tenon/v2/filesystem"
+	"github.com/go-tenon/tenon/v2/filesystem/local"
 )
 
 func openLocal(t *testing.T, dir string) *local.Disk {

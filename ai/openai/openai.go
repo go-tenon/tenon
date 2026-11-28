@@ -19,7 +19,7 @@ import (
 	oa "github.com/openai/openai-go"
 	"github.com/openai/openai-go/option"
 
-	"github.com/go-tenon/tenon/ai"
+	"github.com/go-tenon/tenon/v2/ai"
 )
 
 const defaultBaseURL = "https://api.openai.com/v1/"

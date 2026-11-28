@@ -8,7 +8,7 @@ import (
 
 	"github.com/cockroachdb/errors"
 
-	"github.com/go-tenon/tenon/logging"
+	"github.com/go-tenon/tenon/v2/logging"
 )
 
 // bufferSize 是每个订阅的缓冲区大小，满了就以 ErrSlow 结束订阅。

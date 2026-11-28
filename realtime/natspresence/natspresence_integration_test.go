@@ -8,11 +8,11 @@ import (
 
 	"github.com/nats-io/nats.go/jetstream"
 
-	"github.com/go-tenon/tenon/identity"
-	"github.com/go-tenon/tenon/internal/natstest"
-	"github.com/go-tenon/tenon/realtime"
-	"github.com/go-tenon/tenon/realtime/natspresence"
-	"github.com/go-tenon/tenon/realtime/realtimetest"
+	"github.com/go-tenon/tenon/v2/identity"
+	"github.com/go-tenon/tenon/v2/internal/natstest"
+	"github.com/go-tenon/tenon/v2/realtime"
+	"github.com/go-tenon/tenon/v2/realtime/natspresence"
+	"github.com/go-tenon/tenon/v2/realtime/realtimetest"
 )
 
 // newStore 创建测试独用的 bucket，测试结束时关闭存储并删除 bucket。

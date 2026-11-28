@@ -5,8 +5,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 
-	"github.com/go-tenon/tenon/crypt"
-	"github.com/go-tenon/tenon/settings"
+	"github.com/go-tenon/tenon/v2/crypt"
+	"github.com/go-tenon/tenon/v2/settings"
 )
 
 func TestDiff(t *testing.T) {

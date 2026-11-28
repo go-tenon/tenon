@@ -2,7 +2,7 @@
 
 // 业务错误码：与 ApiError.code 比较，或交给 isApiError(err, code)。
 
-/** github.com/go-tenon/tenon/clientgen/internal/example/article 的错误码。 */
+/** github.com/go-tenon/tenon/v2/clientgen/internal/example/article 的错误码。 */
 export const ArticleErrors = {
   /** ErrNotFound 表示文章不存在。 */
   NotFound: "article.not_found",
@@ -10,7 +10,7 @@ export const ArticleErrors = {
   SlugTaken: "article.slug_taken",
 } as const
 
-/** github.com/go-tenon/tenon/httpx 的错误码。 */
+/** github.com/go-tenon/tenon/v2/httpx 的错误码。 */
 export const HttpxErrors = {
   /**
    * ErrCrossSite 表示浏览器从其他站点的页面发出了带会话 cookie 的写请求（跨站请求伪造），或者跨站调用了会设置
@@ -19,7 +19,7 @@ export const HttpxErrors = {
   CrossSite: "http.cross_site",
 } as const
 
-/** github.com/go-tenon/tenon/identity 的错误码。 */
+/** github.com/go-tenon/tenon/v2/identity 的错误码。 */
 export const IdentityErrors = {
   /** ErrUnauthenticated 表示没有有效的凭据：没有携带、已经失效，或主体已失效。 */
   Unauthenticated: "auth.unauthenticated",
@@ -46,13 +46,13 @@ export const IdentityErrors = {
   ReadOnly: "auth.read_only",
 } as const
 
-/** github.com/go-tenon/tenon/page 的错误码。 */
+/** github.com/go-tenon/tenon/v2/page 的错误码。 */
 export const PageErrors = {
   /** ErrInvalidCursor 表示客户端传入的游标无法解析。 */
   InvalidCursor: "page.invalid_cursor",
 } as const
 
-/** github.com/go-tenon/tenon/ratelimit 的错误码。 */
+/** github.com/go-tenon/tenon/v2/ratelimit 的错误码。 */
 export const RatelimitErrors = {
   /**
    * ErrExceeded 表示 key 的配额已用完。错误实例带 errorx.RetryAfter，

@@ -7,7 +7,7 @@ import (
 
 	"github.com/uptrace/bun"
 
-	"github.com/go-tenon/tenon/doctor"
+	"github.com/go-tenon/tenon/v2/doctor"
 )
 
 // Doctor 返回检查迁移状态的一组自检，组名为 migrations：up_to_date 确认 fsys 中的迁移都已执行。

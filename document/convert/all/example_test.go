@@ -5,9 +5,9 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/go-tenon/tenon/document/convert"
-	"github.com/go-tenon/tenon/document/convert/all"
-	"github.com/go-tenon/tenon/document/split"
+	"github.com/go-tenon/tenon/v2/document/convert"
+	"github.com/go-tenon/tenon/v2/document/convert/all"
+	"github.com/go-tenon/tenon/v2/document/split"
 )
 
 func Example() {

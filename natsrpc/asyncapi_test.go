@@ -14,12 +14,12 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 
-	"github.com/go-tenon/tenon/contract"
-	"github.com/go-tenon/tenon/enum"
-	"github.com/go-tenon/tenon/httpx/rest"
-	"github.com/go-tenon/tenon/identity"
-	"github.com/go-tenon/tenon/natsrpc"
-	"github.com/go-tenon/tenon/natsrpc/rpccmd"
+	"github.com/go-tenon/tenon/v2/contract"
+	"github.com/go-tenon/tenon/v2/enum"
+	"github.com/go-tenon/tenon/v2/httpx/rest"
+	"github.com/go-tenon/tenon/v2/identity"
+	"github.com/go-tenon/tenon/v2/natsrpc"
+	"github.com/go-tenon/tenon/v2/natsrpc/rpccmd"
 )
 
 type articleStatus string

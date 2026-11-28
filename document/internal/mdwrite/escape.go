@@ -3,7 +3,7 @@ package mdwrite
 import (
 	"strings"
 
-	"github.com/go-tenon/tenon/document/convert"
+	"github.com/go-tenon/tenon/v2/document/convert"
 )
 
 // lineEndings 把 CRLF 和单独的 CR 转为 LF，并去掉 NUL 字节。

@@ -16,7 +16,7 @@ import (
 
 	"github.com/cockroachdb/errors"
 
-	"github.com/go-tenon/tenon/ai"
+	"github.com/go-tenon/tenon/v2/ai"
 )
 
 // Capability 是文本模型具备的可选能力标签，用于路由阶段的能力硬过滤。

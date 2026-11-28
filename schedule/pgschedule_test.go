@@ -8,9 +8,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/go-tenon/tenon/database/dbtest"
-	"github.com/go-tenon/tenon/schedule"
-	"github.com/go-tenon/tenon/schedule/pgschedule"
+	"github.com/go-tenon/tenon/v2/database/dbtest"
+	"github.com/go-tenon/tenon/v2/schedule"
+	"github.com/go-tenon/tenon/v2/schedule/pgschedule"
 )
 
 // 多个实例共用 PostgreSQL 状态存储时，每次触发只执行一次，落后时钟不会重跑，

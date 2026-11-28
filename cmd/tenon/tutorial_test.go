@@ -17,8 +17,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/go-tenon/tenon/database"
-	"github.com/go-tenon/tenon/httpx"
+	"github.com/go-tenon/tenon/v2/database"
+	"github.com/go-tenon/tenon/v2/httpx"
 )
 
 // tutorialFile 是教程中一个完整文件的代码块：```go title="internal/article/article.go"。

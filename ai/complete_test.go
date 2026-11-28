@@ -5,8 +5,8 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/go-tenon/tenon/ai"
-	"github.com/go-tenon/tenon/ai/aitest"
+	"github.com/go-tenon/tenon/v2/ai"
+	"github.com/go-tenon/tenon/v2/ai/aitest"
 )
 
 // TestCompleteJSON 检查 CompleteJSON 解码普通 JSON、带代码块围栏的 JSON，以及错误传播。

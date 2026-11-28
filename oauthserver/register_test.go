@@ -14,7 +14,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/modelcontextprotocol/go-sdk/oauthex"
 
-	"github.com/go-tenon/tenon/oauthserver"
+	"github.com/go-tenon/tenon/v2/oauthserver"
 )
 
 func withDCR(o *oauthserver.Options) { o.DynamicRegistration = true }

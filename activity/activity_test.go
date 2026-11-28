@@ -10,11 +10,11 @@ import (
 
 	"github.com/uptrace/bun"
 
-	"github.com/go-tenon/tenon/activity"
-	"github.com/go-tenon/tenon/database/dbtest"
-	"github.com/go-tenon/tenon/identity"
-	"github.com/go-tenon/tenon/logging"
-	"github.com/go-tenon/tenon/page"
+	"github.com/go-tenon/tenon/v2/activity"
+	"github.com/go-tenon/tenon/v2/database/dbtest"
+	"github.com/go-tenon/tenon/v2/identity"
+	"github.com/go-tenon/tenon/v2/logging"
+	"github.com/go-tenon/tenon/v2/page"
 )
 
 var alice = identity.Subject{ID: "u1", Type: "user", Tenant: "acme", Permissions: []string{"*"}}

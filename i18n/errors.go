@@ -7,7 +7,7 @@ import (
 	goi18n "github.com/nicksnyder/go-i18n/v2/i18n"
 	"golang.org/x/text/language"
 
-	"github.com/go-tenon/tenon/errorx"
+	"github.com/go-tenon/tenon/v2/errorx"
 )
 
 // fallbackLocalizer 用于渲染 errorx.Define 附带的源语言默认提示模板，与 go-i18n 的模板语法一致。

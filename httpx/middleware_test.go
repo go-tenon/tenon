@@ -16,10 +16,10 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
 
-	"github.com/go-tenon/tenon/httpx"
-	"github.com/go-tenon/tenon/i18n"
-	"github.com/go-tenon/tenon/logging"
-	"github.com/go-tenon/tenon/ratelimit"
+	"github.com/go-tenon/tenon/v2/httpx"
+	"github.com/go-tenon/tenon/v2/i18n"
+	"github.com/go-tenon/tenon/v2/logging"
+	"github.com/go-tenon/tenon/v2/ratelimit"
 )
 
 func TestAssignRequestIDReusesOnlyValidInbound(t *testing.T) {

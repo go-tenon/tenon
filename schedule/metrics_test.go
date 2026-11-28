@@ -11,8 +11,8 @@ import (
 	"go.opentelemetry.io/otel/sdk/metric/metricdata"
 	tracenoop "go.opentelemetry.io/otel/trace/noop"
 
-	"github.com/go-tenon/tenon/schedule"
-	"github.com/go-tenon/tenon/schedule/scheduletest"
+	"github.com/go-tenon/tenon/v2/schedule"
+	"github.com/go-tenon/tenon/v2/schedule/scheduletest"
 )
 
 // brokenStore 是总是出错的状态存储。

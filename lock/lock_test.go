@@ -8,8 +8,8 @@ import (
 	"testing/synctest"
 	"time"
 
-	"github.com/go-tenon/tenon/lock"
-	"github.com/go-tenon/tenon/lock/locktest"
+	"github.com/go-tenon/tenon/v2/lock"
+	"github.com/go-tenon/tenon/v2/lock/locktest"
 )
 
 func TestAcquireValidation(t *testing.T) {

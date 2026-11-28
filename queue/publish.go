@@ -10,7 +10,7 @@ import (
 	"github.com/uptrace/bun"
 	"go.opentelemetry.io/otel/propagation"
 
-	"github.com/go-tenon/tenon/logging"
+	"github.com/go-tenon/tenon/v2/logging"
 )
 
 // insertBatch 是一条语句写入 queue_outbox 的最多任务数。

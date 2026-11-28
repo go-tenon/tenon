@@ -9,9 +9,9 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/go-tenon/tenon/ai"
-	"github.com/go-tenon/tenon/ai/aitest"
-	"github.com/go-tenon/tenon/ai/router"
+	"github.com/go-tenon/tenon/v2/ai"
+	"github.com/go-tenon/tenon/v2/ai/aitest"
+	"github.com/go-tenon/tenon/v2/ai/router"
 )
 
 func boolPtr(v bool) *bool { return &v }

@@ -8,7 +8,7 @@ import (
 
 	"github.com/cockroachdb/errors"
 
-	"github.com/go-tenon/tenon/webhook"
+	"github.com/go-tenon/tenon/v2/webhook"
 )
 
 // Standard Webhooks 规范附带的测试向量。

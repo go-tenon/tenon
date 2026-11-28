@@ -1,4 +1,4 @@
-module github.com/go-tenon/tenon
+module github.com/go-tenon/tenon/v2
 
 go 1.27.4
 

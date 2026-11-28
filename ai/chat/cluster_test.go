@@ -14,17 +14,17 @@ import (
 	"trpc.group/trpc-go/trpc-agent-go/session/inmemory"
 	"trpc.group/trpc-go/trpc-agent-go/tool"
 
-	"github.com/go-tenon/tenon/ai/chat"
-	"github.com/go-tenon/tenon/ai/chat/chattest"
-	"github.com/go-tenon/tenon/broadcast"
-	"github.com/go-tenon/tenon/broadcast/broadcasttest"
-	"github.com/go-tenon/tenon/broadcast/natsbroadcast"
-	"github.com/go-tenon/tenon/database/dbtest"
-	"github.com/go-tenon/tenon/errorx"
-	"github.com/go-tenon/tenon/internal/natstest"
-	"github.com/go-tenon/tenon/lock"
-	"github.com/go-tenon/tenon/lock/locktest"
-	"github.com/go-tenon/tenon/lock/pglock"
+	"github.com/go-tenon/tenon/v2/ai/chat"
+	"github.com/go-tenon/tenon/v2/ai/chat/chattest"
+	"github.com/go-tenon/tenon/v2/broadcast"
+	"github.com/go-tenon/tenon/v2/broadcast/broadcasttest"
+	"github.com/go-tenon/tenon/v2/broadcast/natsbroadcast"
+	"github.com/go-tenon/tenon/v2/database/dbtest"
+	"github.com/go-tenon/tenon/v2/errorx"
+	"github.com/go-tenon/tenon/v2/internal/natstest"
+	"github.com/go-tenon/tenon/v2/lock"
+	"github.com/go-tenon/tenon/v2/lock/locktest"
+	"github.com/go-tenon/tenon/v2/lock/pglock"
 )
 
 // twoInstances 创建共用会话存储、广播和锁的两个 Runs，相当于同一个应用的两个实例。

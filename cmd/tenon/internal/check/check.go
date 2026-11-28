@@ -9,8 +9,8 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/go-tenon/tenon/cmd/tenon/internal/dev"
-	"github.com/go-tenon/tenon/cmd/tenon/internal/project"
+	"github.com/go-tenon/tenon/v2/cmd/tenon/internal/dev"
+	"github.com/go-tenon/tenon/v2/cmd/tenon/internal/project"
 )
 
 // Names 是全部检查项的名称，按执行顺序排列。

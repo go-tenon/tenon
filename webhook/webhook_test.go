@@ -18,12 +18,12 @@ import (
 	"github.com/google/uuid"
 	"github.com/uptrace/bun"
 
-	"github.com/go-tenon/tenon/database/dbtest"
-	"github.com/go-tenon/tenon/identity"
-	"github.com/go-tenon/tenon/outbound"
-	"github.com/go-tenon/tenon/queue"
-	"github.com/go-tenon/tenon/queue/queuetest"
-	"github.com/go-tenon/tenon/webhook"
+	"github.com/go-tenon/tenon/v2/database/dbtest"
+	"github.com/go-tenon/tenon/v2/identity"
+	"github.com/go-tenon/tenon/v2/outbound"
+	"github.com/go-tenon/tenon/v2/queue"
+	"github.com/go-tenon/tenon/v2/queue/queuetest"
+	"github.com/go-tenon/tenon/v2/webhook"
 )
 
 var (

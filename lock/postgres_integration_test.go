@@ -7,10 +7,10 @@ import (
 
 	"github.com/uptrace/bun"
 
-	"github.com/go-tenon/tenon/database/dbtest"
-	"github.com/go-tenon/tenon/lock"
-	"github.com/go-tenon/tenon/lock/locktest"
-	"github.com/go-tenon/tenon/lock/pglock"
+	"github.com/go-tenon/tenon/v2/database/dbtest"
+	"github.com/go-tenon/tenon/v2/lock"
+	"github.com/go-tenon/tenon/v2/lock/locktest"
+	"github.com/go-tenon/tenon/v2/lock/pglock"
 )
 
 func TestPostgresStore(t *testing.T) {

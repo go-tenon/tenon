@@ -12,7 +12,7 @@ import (
 
 	"github.com/cockroachdb/errors"
 
-	"github.com/go-tenon/tenon/i18n"
+	"github.com/go-tenon/tenon/v2/i18n"
 )
 
 // 模板文件后缀。

@@ -15,9 +15,9 @@ import (
 	tpg "trpc.group/trpc-go/trpc-agent-go/session/postgres"
 	"trpc.group/trpc-go/trpc-agent-go/tool"
 
-	"github.com/go-tenon/tenon/ai/chat"
-	"github.com/go-tenon/tenon/ai/chat/chattest"
-	"github.com/go-tenon/tenon/database/dbtest"
+	"github.com/go-tenon/tenon/v2/ai/chat"
+	"github.com/go-tenon/tenon/v2/ai/chat/chattest"
+	"github.com/go-tenon/tenon/v2/database/dbtest"
 )
 
 // newSessions 创建会话存储；initSchema 为 true 时让 trpc-agent-go 自己建表。

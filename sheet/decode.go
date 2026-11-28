@@ -9,8 +9,8 @@ import (
 	"sync"
 	"unicode"
 
-	"github.com/go-tenon/tenon/errorx"
-	"github.com/go-tenon/tenon/form"
+	"github.com/go-tenon/tenon/v2/errorx"
+	"github.com/go-tenon/tenon/v2/form"
 )
 
 // Record 是 Decode 解码出的一行。

@@ -8,9 +8,9 @@ import (
 
 	"github.com/cockroachdb/errors"
 
-	"github.com/go-tenon/tenon/doctor"
-	"github.com/go-tenon/tenon/errorx"
-	"github.com/go-tenon/tenon/logging/logtest"
+	"github.com/go-tenon/tenon/v2/doctor"
+	"github.com/go-tenon/tenon/v2/errorx"
+	"github.com/go-tenon/tenon/v2/logging/logtest"
 )
 
 func pass(context.Context) error { return nil }

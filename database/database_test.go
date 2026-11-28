@@ -8,9 +8,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/go-tenon/tenon/database"
-	"github.com/go-tenon/tenon/database/migrate"
-	"github.com/go-tenon/tenon/errorx"
+	"github.com/go-tenon/tenon/v2/database"
+	"github.com/go-tenon/tenon/v2/database/migrate"
+	"github.com/go-tenon/tenon/v2/errorx"
 )
 
 func TestConfigValidate(t *testing.T) {

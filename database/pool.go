@@ -11,8 +11,8 @@ import (
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/metric"
 
-	"github.com/go-tenon/tenon/acquire"
-	"github.com/go-tenon/tenon/errorx"
+	"github.com/go-tenon/tenon/v2/acquire"
+	"github.com/go-tenon/tenon/v2/errorx"
 )
 
 // ErrBusy 表示连接池在 acquire.WithTimeout 设置的时限内没有空闲连接：数据库连接已经用满，请求过载。

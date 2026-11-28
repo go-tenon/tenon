@@ -3,7 +3,7 @@ package ai_test
 import (
 	"testing"
 
-	"github.com/go-tenon/tenon/ai"
+	"github.com/go-tenon/tenon/v2/ai"
 )
 
 func TestModelConfigValidate(t *testing.T) {

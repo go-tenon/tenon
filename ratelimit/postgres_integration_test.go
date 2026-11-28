@@ -5,9 +5,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/go-tenon/tenon/database/dbtest"
-	"github.com/go-tenon/tenon/ratelimit"
-	"github.com/go-tenon/tenon/ratelimit/pglimit"
+	"github.com/go-tenon/tenon/v2/database/dbtest"
+	"github.com/go-tenon/tenon/v2/ratelimit"
+	"github.com/go-tenon/tenon/v2/ratelimit/pglimit"
 )
 
 func TestPostgres(t *testing.T) {

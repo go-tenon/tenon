@@ -4,9 +4,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/go-tenon/tenon/crypt"
-	"github.com/go-tenon/tenon/database/dbtest"
-	"github.com/go-tenon/tenon/settings"
+	"github.com/go-tenon/tenon/v2/crypt"
+	"github.com/go-tenon/tenon/v2/database/dbtest"
+	"github.com/go-tenon/tenon/v2/settings"
 )
 
 type secretNested struct {

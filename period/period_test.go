@@ -6,8 +6,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/go-tenon/tenon/errorx"
-	"github.com/go-tenon/tenon/period"
+	"github.com/go-tenon/tenon/v2/errorx"
+	"github.com/go-tenon/tenon/v2/period"
 )
 
 func TestResolveDefaultsAndPartialDates(t *testing.T) {

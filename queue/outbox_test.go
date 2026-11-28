@@ -12,8 +12,8 @@ import (
 
 	"github.com/uptrace/bun"
 
-	"github.com/go-tenon/tenon/queue"
-	"github.com/go-tenon/tenon/queue/queuetest"
+	"github.com/go-tenon/tenon/v2/queue"
+	"github.com/go-tenon/tenon/v2/queue/queuetest"
 )
 
 // 只有提交的任务被发布：事务回滚、保存点回滚中的任务随之撤销；在事务之外发布时立即生效。

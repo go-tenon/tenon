@@ -10,7 +10,7 @@ import (
 	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
 	"go.opentelemetry.io/otel/sdk/metric/metricdata"
 
-	"github.com/go-tenon/tenon/ratelimit"
+	"github.com/go-tenon/tenon/v2/ratelimit"
 )
 
 // failing 返回预先设定的错误。

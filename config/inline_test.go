@@ -8,7 +8,7 @@ import (
 
 	"github.com/cockroachdb/errors"
 
-	"github.com/go-tenon/tenon/config"
+	"github.com/go-tenon/tenon/v2/config"
 )
 
 type Limits struct {

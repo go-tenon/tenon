@@ -14,9 +14,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/go-tenon/tenon/cmd/tenon/internal/dev"
-	"github.com/go-tenon/tenon/cmd/tenon/internal/project"
-	"github.com/go-tenon/tenon/frontend"
+	"github.com/go-tenon/tenon/v2/cmd/tenon/internal/dev"
+	"github.com/go-tenon/tenon/v2/cmd/tenon/internal/project"
+	"github.com/go-tenon/tenon/v2/frontend"
 )
 
 // fake 是伪造的命令：记录参数和所在的目录；监听模式（--watch、bun run dev）一直运行，直到收到 SIGINT。

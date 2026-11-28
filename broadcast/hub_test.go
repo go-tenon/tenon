@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/go-tenon/tenon/broadcast"
-	"github.com/go-tenon/tenon/broadcast/broadcasttest"
+	"github.com/go-tenon/tenon/v2/broadcast"
+	"github.com/go-tenon/tenon/v2/broadcast/broadcasttest"
 )
 
 func TestHubDeliversAcrossInstances(t *testing.T) {

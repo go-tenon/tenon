@@ -12,13 +12,13 @@ import (
 
 	"github.com/uptrace/bun"
 
-	"github.com/go-tenon/tenon/database"
-	"github.com/go-tenon/tenon/database/dbtest"
-	"github.com/go-tenon/tenon/operation"
-	"github.com/go-tenon/tenon/page"
-	"github.com/go-tenon/tenon/queue"
-	"github.com/go-tenon/tenon/queue/queuetest"
-	"github.com/go-tenon/tenon/search"
+	"github.com/go-tenon/tenon/v2/database"
+	"github.com/go-tenon/tenon/v2/database/dbtest"
+	"github.com/go-tenon/tenon/v2/operation"
+	"github.com/go-tenon/tenon/v2/page"
+	"github.com/go-tenon/tenon/v2/queue"
+	"github.com/go-tenon/tenon/v2/queue/queuetest"
+	"github.com/go-tenon/tenon/v2/search"
 )
 
 type articleDoc struct {

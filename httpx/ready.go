@@ -7,8 +7,8 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/go-tenon/tenon/health"
-	"github.com/go-tenon/tenon/logging"
+	"github.com/go-tenon/tenon/v2/health"
+	"github.com/go-tenon/tenon/v2/logging"
 )
 
 // ReadyOptions 是 Ready 的选项。

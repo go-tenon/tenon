@@ -8,7 +8,7 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
-	"github.com/go-tenon/tenon/webhook"
+	"github.com/go-tenon/tenon/v2/webhook"
 )
 
 type publishedHook struct {

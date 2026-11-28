@@ -6,7 +6,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/go-tenon/tenon/schedule"
+	"github.com/go-tenon/tenon/v2/schedule"
 )
 
 var _ schedule.Store = (*Store)(nil)

@@ -4,7 +4,7 @@ import (
 	"context"
 	"sync"
 
-	"github.com/go-tenon/tenon/broadcast"
+	"github.com/go-tenon/tenon/v2/broadcast"
 )
 
 // Backend 是测试用的内存 broadcast.Backend：同一个 Backend 上的多个 Hub 各自维护独立的主题订阅，

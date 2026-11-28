@@ -10,8 +10,8 @@ import (
 	"trpc.group/trpc-go/trpc-agent-go/agent"
 	"trpc.group/trpc-go/trpc-agent-go/model"
 
-	"github.com/go-tenon/tenon/ai"
-	"github.com/go-tenon/tenon/errorx"
+	"github.com/go-tenon/tenon/v2/ai"
+	"github.com/go-tenon/tenon/v2/errorx"
 )
 
 // ErrAttachmentNotFound 表示对话中没有这个 ID 的附件，通常是模型写错了 ID。

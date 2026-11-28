@@ -8,9 +8,9 @@ import (
 
 	"github.com/uptrace/bun"
 
-	"github.com/go-tenon/tenon/command"
-	"github.com/go-tenon/tenon/command/migratecmd"
-	"github.com/go-tenon/tenon/doctor"
+	"github.com/go-tenon/tenon/v2/command"
+	"github.com/go-tenon/tenon/v2/command/migratecmd"
+	"github.com/go-tenon/tenon/v2/doctor"
 )
 
 // TestCheck 检查 Check 设置的自检在 up 之前运行：失败时不执行迁移，status 不受影响。

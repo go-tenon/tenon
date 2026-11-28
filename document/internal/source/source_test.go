@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/go-tenon/tenon/document/convert"
+	"github.com/go-tenon/tenon/v2/document/convert"
 )
 
 // countingReader 提供 size 字节的数据，并记录读取了多少。

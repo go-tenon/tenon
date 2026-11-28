@@ -17,10 +17,10 @@ import (
 	"go.opentelemetry.io/otel/propagation"
 	"go.opentelemetry.io/otel/trace"
 
-	"github.com/go-tenon/tenon/contract"
-	"github.com/go-tenon/tenon/errorx"
-	"github.com/go-tenon/tenon/i18n"
-	"github.com/go-tenon/tenon/logging"
+	"github.com/go-tenon/tenon/v2/contract"
+	"github.com/go-tenon/tenon/v2/errorx"
+	"github.com/go-tenon/tenon/v2/i18n"
+	"github.com/go-tenon/tenon/v2/logging"
 )
 
 // DefaultCallTimeout 是 ctx 没有截止时间时 Call 等待响应的时间。

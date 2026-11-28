@@ -25,11 +25,11 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"github.com/go-tenon/tenon/cmd/tenon/internal/agents"
-	"github.com/go-tenon/tenon/cmd/tenon/internal/check"
-	"github.com/go-tenon/tenon/cmd/tenon/internal/deploy"
-	"github.com/go-tenon/tenon/cmd/tenon/internal/dev"
-	"github.com/go-tenon/tenon/cmd/tenon/internal/project"
+	"github.com/go-tenon/tenon/v2/cmd/tenon/internal/agents"
+	"github.com/go-tenon/tenon/v2/cmd/tenon/internal/check"
+	"github.com/go-tenon/tenon/v2/cmd/tenon/internal/deploy"
+	"github.com/go-tenon/tenon/v2/cmd/tenon/internal/dev"
+	"github.com/go-tenon/tenon/v2/cmd/tenon/internal/project"
 )
 
 // instructions 在连接时交给模型，说明工具之间怎样配合。

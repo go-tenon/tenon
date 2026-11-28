@@ -9,14 +9,14 @@ import (
 	"github.com/google/uuid"
 	"github.com/uptrace/bun"
 
-	"github.com/go-tenon/tenon/ai/aitest"
-	"github.com/go-tenon/tenon/database"
-	"github.com/go-tenon/tenon/identity"
-	"github.com/go-tenon/tenon/operation"
-	"github.com/go-tenon/tenon/queue"
-	"github.com/go-tenon/tenon/queue/queuetest"
-	"github.com/go-tenon/tenon/search/searchcmd"
-	"github.com/go-tenon/tenon/vector"
+	"github.com/go-tenon/tenon/v2/ai/aitest"
+	"github.com/go-tenon/tenon/v2/database"
+	"github.com/go-tenon/tenon/v2/identity"
+	"github.com/go-tenon/tenon/v2/operation"
+	"github.com/go-tenon/tenon/v2/queue"
+	"github.com/go-tenon/tenon/v2/queue/queuetest"
+	"github.com/go-tenon/tenon/v2/search/searchcmd"
+	"github.com/go-tenon/tenon/v2/vector"
 )
 
 var system = identity.Subject{Type: identity.System, ID: "test"}

@@ -9,10 +9,10 @@ import (
 
 	"github.com/cockroachdb/errors"
 
-	"github.com/go-tenon/tenon/logging"
-	"github.com/go-tenon/tenon/logging/logtest"
-	"github.com/go-tenon/tenon/schedule"
-	"github.com/go-tenon/tenon/schedule/scheduletest"
+	"github.com/go-tenon/tenon/v2/logging"
+	"github.com/go-tenon/tenon/v2/logging/logtest"
+	"github.com/go-tenon/tenon/v2/schedule"
+	"github.com/go-tenon/tenon/v2/schedule/scheduletest"
 )
 
 // 每次执行有自己的请求 ID，任务中读得到；ctx 中已有请求 ID 时沿用它。

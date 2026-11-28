@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/go-tenon/tenon/cleanup"
+	"github.com/go-tenon/tenon/v2/cleanup"
 )
 
 func TestLIFOAndIdempotentClose(t *testing.T) {

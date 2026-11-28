@@ -14,8 +14,8 @@ import (
 
 	"github.com/cockroachdb/errors"
 
-	"github.com/go-tenon/tenon/ai"
-	"github.com/go-tenon/tenon/ai/openai"
+	"github.com/go-tenon/tenon/v2/ai"
+	"github.com/go-tenon/tenon/v2/ai/openai"
 )
 
 // Client 是提供 System One 接口的一个决策模型。它嵌入 openai.Client，同一个地址上的其他 OpenAI 兼容接口照常可用，

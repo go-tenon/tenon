@@ -6,9 +6,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/go-tenon/tenon/document/convert"
-	"github.com/go-tenon/tenon/document/internal/ooxml"
-	"github.com/go-tenon/tenon/document/internal/ooxmltest"
+	"github.com/go-tenon/tenon/v2/document/convert"
+	"github.com/go-tenon/tenon/v2/document/internal/ooxml"
+	"github.com/go-tenon/tenon/v2/document/internal/ooxmltest"
 )
 
 // open 在 maxExpanded 下打开一个含有 part.xml 的包。

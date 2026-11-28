@@ -6,9 +6,9 @@ import (
 	"testing"
 	"testing/fstest"
 
-	"github.com/go-tenon/tenon/database/dbtest"
-	"github.com/go-tenon/tenon/database/migrate"
-	"github.com/go-tenon/tenon/doctor"
+	"github.com/go-tenon/tenon/v2/database/dbtest"
+	"github.com/go-tenon/tenon/v2/database/migrate"
+	"github.com/go-tenon/tenon/v2/doctor"
 )
 
 func migration(table string) *fstest.MapFile {

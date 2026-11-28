@@ -4,8 +4,8 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/go-tenon/tenon/search"
-	"github.com/go-tenon/tenon/search/gse"
+	"github.com/go-tenon/tenon/v2/search"
+	"github.com/go-tenon/tenon/v2/search/gse"
 )
 
 func texts(tokens []search.Token) []string {

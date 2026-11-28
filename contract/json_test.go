@@ -8,7 +8,7 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
-	"github.com/go-tenon/tenon/contract"
+	"github.com/go-tenon/tenon/v2/contract"
 )
 
 // payload 覆盖编码规则关心的几种字段：nil 的切片和 map、omitempty、指针、带 MarshalJSON 方法的类型、需要转义的字符。

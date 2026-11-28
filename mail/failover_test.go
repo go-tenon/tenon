@@ -10,9 +10,9 @@ import (
 
 	"github.com/cockroachdb/errors"
 
-	"github.com/go-tenon/tenon/logging/logtest"
-	"github.com/go-tenon/tenon/mail"
-	"github.com/go-tenon/tenon/mail/mailtest"
+	"github.com/go-tenon/tenon/v2/logging/logtest"
+	"github.com/go-tenon/tenon/v2/mail"
+	"github.com/go-tenon/tenon/v2/mail/mailtest"
 )
 
 func message() mail.Message {

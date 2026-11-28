@@ -5,7 +5,7 @@ import (
 	"context"
 	"log/slog"
 
-	"github.com/go-tenon/tenon/sms"
+	"github.com/go-tenon/tenon/v2/sms"
 )
 
 // Sender 以 Info 级别记录每条短信的号码、模板和变量，开发时可以从日志里看到验证码。

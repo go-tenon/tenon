@@ -12,8 +12,8 @@ import (
 	"github.com/danielgtaylor/huma/v2/adapters/humachi"
 	"go.opentelemetry.io/otel/trace"
 
-	"github.com/go-tenon/tenon/httpx"
-	"github.com/go-tenon/tenon/logging"
+	"github.com/go-tenon/tenon/v2/httpx"
+	"github.com/go-tenon/tenon/v2/logging"
 )
 
 // sseLoggerKey 在经 RegisterSSE 登记的端点上下文中传递 API 实例的日志器。

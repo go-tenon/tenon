@@ -8,7 +8,7 @@ import (
 
 	"github.com/cockroachdb/errors"
 
-	"github.com/go-tenon/tenon/httpx"
+	"github.com/go-tenon/tenon/v2/httpx"
 )
 
 // Resource 描述 MCP 服务作为 OAuth 受保护资源的信息（RFC 9728）。claude.ai、ChatGPT 的远程连接器据此找到授权服务器，

@@ -12,8 +12,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/go-tenon/tenon/crypt"
-	"github.com/go-tenon/tenon/errorx"
+	"github.com/go-tenon/tenon/v2/crypt"
+	"github.com/go-tenon/tenon/v2/errorx"
 )
 
 func parse(t *testing.T, raw string) *url.URL {

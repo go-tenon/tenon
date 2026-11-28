@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/go-tenon/tenon/acquire"
+	"github.com/go-tenon/tenon/v2/acquire"
 )
 
 func TestTimeout(t *testing.T) {

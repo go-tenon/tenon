@@ -11,12 +11,12 @@ import (
 
 	"github.com/uptrace/bun"
 
-	"github.com/go-tenon/tenon/command"
-	"github.com/go-tenon/tenon/database/dbtest"
-	"github.com/go-tenon/tenon/operation"
-	"github.com/go-tenon/tenon/queue"
-	"github.com/go-tenon/tenon/queue/queuetest"
-	"github.com/go-tenon/tenon/search"
+	"github.com/go-tenon/tenon/v2/command"
+	"github.com/go-tenon/tenon/v2/database/dbtest"
+	"github.com/go-tenon/tenon/v2/operation"
+	"github.com/go-tenon/tenon/v2/queue"
+	"github.com/go-tenon/tenon/v2/queue/queuetest"
+	"github.com/go-tenon/tenon/v2/search"
 )
 
 type doc struct {

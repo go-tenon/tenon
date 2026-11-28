@@ -30,7 +30,7 @@ import (
 	"strings"
 	"unicode"
 
-	"github.com/go-tenon/tenon/i18n"
+	"github.com/go-tenon/tenon/v2/i18n"
 )
 
 // prefixPattern 是消息前缀：以点分隔的若干段，每段以小写字母开头，由小写字母、数字和下划线组成。

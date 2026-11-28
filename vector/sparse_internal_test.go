@@ -4,7 +4,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/go-tenon/tenon/search"
+	"github.com/go-tenon/tenon/v2/search"
 )
 
 func TestDocumentSparse(t *testing.T) {

@@ -14,7 +14,7 @@ import (
 	"github.com/cockroachdb/errors"
 	"github.com/nats-io/nats.go"
 
-	"github.com/go-tenon/tenon/broadcast"
+	"github.com/go-tenon/tenon/v2/broadcast"
 )
 
 var _ broadcast.Backend = (*Backend)(nil)

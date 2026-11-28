@@ -16,7 +16,7 @@ import (
 	"github.com/cockroachdb/errors"
 	"github.com/uptrace/bun"
 
-	"github.com/go-tenon/tenon/schedule"
+	"github.com/go-tenon/tenon/v2/schedule"
 )
 
 var _ schedule.Store = (*Store)(nil)

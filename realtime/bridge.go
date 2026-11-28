@@ -12,7 +12,7 @@ import (
 
 	"github.com/centrifugal/centrifuge"
 
-	"github.com/go-tenon/tenon/broadcast"
+	"github.com/go-tenon/tenon/v2/broadcast"
 )
 
 const (

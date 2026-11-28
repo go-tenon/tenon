@@ -7,7 +7,7 @@ import (
 	"fmt"
 	"io"
 
-	"github.com/go-tenon/tenon/document/convert"
+	"github.com/go-tenon/tenon/v2/document/convert"
 )
 
 // chunkSize 是两次检查取消之间读取的字节数。

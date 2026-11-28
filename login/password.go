@@ -9,8 +9,8 @@ import (
 	"github.com/cockroachdb/errors"
 	"github.com/uptrace/bun"
 
-	"github.com/go-tenon/tenon/hashing"
-	"github.com/go-tenon/tenon/identity"
+	"github.com/go-tenon/tenon/v2/hashing"
+	"github.com/go-tenon/tenon/v2/identity"
 )
 
 // passwordRow 是 auth_passwords 表中的一行：主体的密码哈希。

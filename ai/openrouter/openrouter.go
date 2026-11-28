@@ -11,9 +11,9 @@ import (
 
 	"github.com/cockroachdb/errors"
 
-	"github.com/go-tenon/tenon/ai"
-	"github.com/go-tenon/tenon/ai/openai"
-	"github.com/go-tenon/tenon/ai/systemone"
+	"github.com/go-tenon/tenon/v2/ai"
+	"github.com/go-tenon/tenon/v2/ai/openai"
+	"github.com/go-tenon/tenon/v2/ai/systemone"
 )
 
 const defaultBaseURL = "https://openrouter.ai/api/v1"

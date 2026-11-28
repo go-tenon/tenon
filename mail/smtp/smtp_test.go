@@ -16,9 +16,9 @@ import (
 	"testing"
 	"time"
 
-	tenonconfig "github.com/go-tenon/tenon/config"
-	"github.com/go-tenon/tenon/mail"
-	"github.com/go-tenon/tenon/mail/smtp"
+	tenonconfig "github.com/go-tenon/tenon/v2/config"
+	"github.com/go-tenon/tenon/v2/mail"
+	"github.com/go-tenon/tenon/v2/mail/smtp"
 )
 
 // session 是假服务器收到的一次 SMTP 会话。

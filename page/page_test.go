@@ -5,8 +5,8 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/go-tenon/tenon/errorx"
-	"github.com/go-tenon/tenon/page"
+	"github.com/go-tenon/tenon/v2/errorx"
+	"github.com/go-tenon/tenon/v2/page"
 )
 
 func TestOffsetParams(t *testing.T) {

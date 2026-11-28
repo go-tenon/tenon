@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/go-tenon/tenon/cache"
+	"github.com/go-tenon/tenon/v2/cache"
 )
 
 // Invalidate 一个 tag 后，带有它的值重新加载；其他 tag 保持有效，tag 在 Cache 之间共享。

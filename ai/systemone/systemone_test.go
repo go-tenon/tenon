@@ -10,9 +10,9 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/go-tenon/tenon/ai"
-	"github.com/go-tenon/tenon/ai/openrouter"
-	"github.com/go-tenon/tenon/ai/systemone"
+	"github.com/go-tenon/tenon/v2/ai"
+	"github.com/go-tenon/tenon/v2/ai/openrouter"
+	"github.com/go-tenon/tenon/v2/ai/systemone"
 )
 
 type recorded struct {

@@ -12,13 +12,13 @@ import (
 
 	"go.yaml.in/yaml/v4"
 
-	"github.com/go-tenon/tenon/cmd/tenon/internal/dev"
-	"github.com/go-tenon/tenon/cmd/tenon/internal/scaffold"
+	"github.com/go-tenon/tenon/v2/cmd/tenon/internal/dev"
+	"github.com/go-tenon/tenon/v2/cmd/tenon/internal/scaffold"
 )
 
 func TestWrite(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "todo")
-	err := scaffold.Write(dir, scaffold.Options{Module: "example.com/todo", Name: "Todo", TenonVersion: "v0.0.0", TenonDir: "/src/tenon"})
+	err := scaffold.Write(dir, scaffold.Options{Module: "example.com/todo", Name: "Todo", TenonVersion: "v2.0.0", TenonDir: "/src/tenon"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -79,7 +79,7 @@ func TestWrite(t *testing.T) {
 	}
 	goMod, _ := os.ReadFile(filepath.Join(dir, "go.mod"))
 	for _, want := range []string{"module example.com/todo\n", "go " + scaffold.GoVersion + "\n",
-		"require github.com/go-tenon/tenon v0.0.0\n", "replace github.com/go-tenon/tenon => /src/tenon\n", "tool github.com/go-tenon/tenon/cmd/tenon\n"} {
+		"require github.com/go-tenon/tenon/v2 v2.0.0\n", "replace github.com/go-tenon/tenon/v2 => /src/tenon\n", "tool github.com/go-tenon/tenon/v2/cmd/tenon\n"} {
 		if !strings.Contains(string(goMod), want) {
 			t.Errorf("go.mod missing %q:\n%s", want, goMod)
 		}
@@ -112,7 +112,7 @@ func TestWriteMultiLanguage(t *testing.T) {
 	t.Parallel()
 	dir := filepath.Join(t.TempDir(), "todo")
 	err := scaffold.Write(dir, scaffold.Options{
-		Module: "example.com/todo", Name: "Todo", TenonVersion: "v0.0.0", Languages: []string{"zh-CN", "en"},
+		Module: "example.com/todo", Name: "Todo", TenonVersion: "v2.0.0", Languages: []string{"zh-CN", "en"},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -165,7 +165,7 @@ func TestBunVersionMatchesFramework(t *testing.T) {
 func TestWriteCI(t *testing.T) {
 	t.Parallel()
 	dir := filepath.Join(t.TempDir(), "todo")
-	if err := scaffold.Write(dir, scaffold.Options{Module: "example.com/todo", Name: "Todo", TenonVersion: "v0.0.0"}); err != nil {
+	if err := scaffold.Write(dir, scaffold.Options{Module: "example.com/todo", Name: "Todo", TenonVersion: "v2.0.0"}); err != nil {
 		t.Fatal(err)
 	}
 	b, err := os.ReadFile(filepath.Join(dir, ".github", "workflows", "ci.yml"))
@@ -425,7 +425,7 @@ func TestNamesStandApartFromChinese(t *testing.T) {
 func TestDistIgnore(t *testing.T) {
 	t.Parallel()
 	dir := filepath.Join(t.TempDir(), "todo")
-	if err := scaffold.Write(dir, scaffold.Options{Module: "example.com/todo", Name: "Todo", TenonVersion: "v0.0.0"}); err != nil {
+	if err := scaffold.Write(dir, scaffold.Options{Module: "example.com/todo", Name: "Todo", TenonVersion: "v2.0.0"}); err != nil {
 		t.Fatal(err)
 	}
 	if b, _ := os.ReadFile(filepath.Join(dir, "apps/dist/.gitignore")); string(b) != dev.DistIgnore {

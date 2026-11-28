@@ -6,7 +6,7 @@ import (
 	"slices"
 	"sync"
 
-	"github.com/go-tenon/tenon/sms"
+	"github.com/go-tenon/tenon/v2/sms"
 )
 
 // Sender 记录每条通过 Validate 的短信，可并发使用。

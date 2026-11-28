@@ -12,9 +12,9 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 	"go.opentelemetry.io/otel/trace"
 
-	"github.com/go-tenon/tenon/errorx"
-	"github.com/go-tenon/tenon/i18n"
-	"github.com/go-tenon/tenon/logging"
+	"github.com/go-tenon/tenon/v2/errorx"
+	"github.com/go-tenon/tenon/v2/i18n"
+	"github.com/go-tenon/tenon/v2/logging"
 )
 
 // ErrorDetail 返回面向用户的错误描述：业务错误用 i18n.ErrorMessage 的译文，没有译文时，

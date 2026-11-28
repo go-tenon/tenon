@@ -10,8 +10,8 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
-	"github.com/go-tenon/tenon/config"
-	"github.com/go-tenon/tenon/httpx"
+	"github.com/go-tenon/tenon/v2/config"
+	"github.com/go-tenon/tenon/v2/httpx"
 )
 
 func TestBodyLimitFor(t *testing.T) {

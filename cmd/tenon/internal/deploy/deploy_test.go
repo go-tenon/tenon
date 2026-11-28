@@ -22,7 +22,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/go-tenon/tenon/cmd/tenon/internal/deploy"
+	"github.com/go-tenon/tenon/v2/cmd/tenon/internal/deploy"
 )
 
 // callRecord 记录一次远端命令调用。

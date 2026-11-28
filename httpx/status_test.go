@@ -5,8 +5,8 @@ import (
 	"net/http"
 	"testing"
 
-	"github.com/go-tenon/tenon/errorx"
-	"github.com/go-tenon/tenon/httpx"
+	"github.com/go-tenon/tenon/v2/errorx"
+	"github.com/go-tenon/tenon/v2/httpx"
 )
 
 func TestStatusOf(t *testing.T) {

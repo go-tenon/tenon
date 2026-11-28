@@ -12,7 +12,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/go-tenon/tenon/cmd/tenon/internal/project"
+	"github.com/go-tenon/tenon/v2/cmd/tenon/internal/project"
 )
 
 // skillFiles 是框架的技能：skills/<名称>/SKILL.md，开放的 Agent Skills 格式（YAML 头的 name、description 加 Markdown）。

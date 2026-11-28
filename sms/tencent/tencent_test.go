@@ -9,8 +9,8 @@ import (
 
 	"github.com/cockroachdb/errors"
 
-	"github.com/go-tenon/tenon/outbound/outboundtest"
-	"github.com/go-tenon/tenon/sms"
+	"github.com/go-tenon/tenon/v2/outbound/outboundtest"
+	"github.com/go-tenon/tenon/v2/sms"
 )
 
 const api = "POST https://sms.tencentcloudapi.com/"

@@ -3,8 +3,8 @@ package realtimetest_test
 import (
 	"testing"
 
-	"github.com/go-tenon/tenon/realtime"
-	"github.com/go-tenon/tenon/realtime/realtimetest"
+	"github.com/go-tenon/tenon/v2/realtime"
+	"github.com/go-tenon/tenon/v2/realtime/realtimetest"
 )
 
 func TestPresence(t *testing.T) {

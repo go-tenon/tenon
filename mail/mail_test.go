@@ -9,8 +9,8 @@ import (
 
 	"github.com/cockroachdb/errors"
 
-	"github.com/go-tenon/tenon/config"
-	"github.com/go-tenon/tenon/mail"
+	"github.com/go-tenon/tenon/v2/config"
+	"github.com/go-tenon/tenon/v2/mail"
 )
 
 func TestAddressText(t *testing.T) {

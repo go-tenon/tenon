@@ -10,8 +10,8 @@ import (
 	"testing"
 	"testing/fstest"
 
-	"github.com/go-tenon/tenon/httpx"
-	"github.com/go-tenon/tenon/telemetry"
+	"github.com/go-tenon/tenon/v2/httpx"
+	"github.com/go-tenon/tenon/v2/telemetry"
 )
 
 // testDist 返回构建产物：清单是 entries，files 的路径相对 dist。

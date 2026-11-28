@@ -25,8 +25,8 @@ import (
 
 	"github.com/cockroachdb/errors"
 
-	"github.com/go-tenon/tenon/errorx"
-	"github.com/go-tenon/tenon/logging"
+	"github.com/go-tenon/tenon/v2/errorx"
+	"github.com/go-tenon/tenon/v2/logging"
 )
 
 // CheckTimeout 是每项检查的最长时间，超时按失败处理。

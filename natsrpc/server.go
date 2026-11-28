@@ -16,10 +16,10 @@ import (
 	"github.com/nats-io/nats.go"
 	goi18n "github.com/nicksnyder/go-i18n/v2/i18n"
 
-	"github.com/go-tenon/tenon/contract"
-	"github.com/go-tenon/tenon/i18n"
-	"github.com/go-tenon/tenon/identity"
-	"github.com/go-tenon/tenon/logging"
+	"github.com/go-tenon/tenon/v2/contract"
+	"github.com/go-tenon/tenon/v2/i18n"
+	"github.com/go-tenon/tenon/v2/identity"
+	"github.com/go-tenon/tenon/v2/logging"
 )
 
 // 默认值，见 Options。

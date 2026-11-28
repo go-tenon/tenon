@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/go-tenon/tenon/outbound"
+	"github.com/go-tenon/tenon/v2/outbound"
 )
 
 func server(t *testing.T, h http.HandlerFunc) *httptest.Server {

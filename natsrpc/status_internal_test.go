@@ -3,8 +3,8 @@ package natsrpc
 import (
 	"testing"
 
-	"github.com/go-tenon/tenon/errorx"
-	"github.com/go-tenon/tenon/httpx"
+	"github.com/go-tenon/tenon/v2/errorx"
+	"github.com/go-tenon/tenon/v2/httpx"
 )
 
 // 状态码与 HTTP 接口相同，调用方能把它还原为同一个分类。

@@ -13,12 +13,12 @@ import (
 	"github.com/cockroachdb/errors"
 	"github.com/google/uuid"
 
-	"github.com/go-tenon/tenon/errorx"
-	"github.com/go-tenon/tenon/identity"
-	"github.com/go-tenon/tenon/logging/logtest"
-	"github.com/go-tenon/tenon/mcpx"
-	"github.com/go-tenon/tenon/mcpx/mcpxtest"
-	"github.com/go-tenon/tenon/page"
+	"github.com/go-tenon/tenon/v2/errorx"
+	"github.com/go-tenon/tenon/v2/identity"
+	"github.com/go-tenon/tenon/v2/logging/logtest"
+	"github.com/go-tenon/tenon/v2/mcpx"
+	"github.com/go-tenon/tenon/v2/mcpx/mcpxtest"
+	"github.com/go-tenon/tenon/v2/page"
 )
 
 var errAlreadyPublished = errorx.Define(errorx.Conflict, "article.already_published")

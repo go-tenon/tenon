@@ -5,8 +5,8 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/go-tenon/tenon/mail"
-	"github.com/go-tenon/tenon/mail/mailtest"
+	"github.com/go-tenon/tenon/v2/mail"
+	"github.com/go-tenon/tenon/v2/mail/mailtest"
 )
 
 func TestDynamicMailer(t *testing.T) {

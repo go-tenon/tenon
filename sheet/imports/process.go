@@ -6,12 +6,12 @@ import (
 	"github.com/cockroachdb/errors"
 	"github.com/google/uuid"
 
-	"github.com/go-tenon/tenon/database"
-	"github.com/go-tenon/tenon/errorx"
-	"github.com/go-tenon/tenon/filesystem"
-	"github.com/go-tenon/tenon/i18n"
-	"github.com/go-tenon/tenon/operation"
-	"github.com/go-tenon/tenon/sheet"
+	"github.com/go-tenon/tenon/v2/database"
+	"github.com/go-tenon/tenon/v2/errorx"
+	"github.com/go-tenon/tenon/v2/filesystem"
+	"github.com/go-tenon/tenon/v2/i18n"
+	"github.com/go-tenon/tenon/v2/operation"
+	"github.com/go-tenon/tenon/v2/sheet"
 )
 
 // chunk 是两次保存进度之间处理的行数。

@@ -5,7 +5,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/go-tenon/tenon/telemetry"
+	"github.com/go-tenon/tenon/v2/telemetry"
 )
 
 // CSP 是 HTML 响应的 Content-Security-Policy。由 DefaultPolicy 构造后按需修改字段，再调用 String 序列化。

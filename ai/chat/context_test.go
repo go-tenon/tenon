@@ -13,8 +13,8 @@ import (
 	topenai "trpc.group/trpc-go/trpc-agent-go/model/openai"
 	"trpc.group/trpc-go/trpc-agent-go/session/inmemory"
 
-	"github.com/go-tenon/tenon/ai"
-	"github.com/go-tenon/tenon/ai/chat"
+	"github.com/go-tenon/tenon/v2/ai"
+	"github.com/go-tenon/tenon/v2/ai/chat"
 )
 
 // TestConversationContextAndUsage 检查 Runs 在请求模型时把当前对话写入 context（供自定义 RoundTripper 注入网关会话头），

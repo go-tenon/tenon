@@ -6,7 +6,7 @@ import (
 	"math"
 	"testing"
 
-	"github.com/go-tenon/tenon/document/convert"
+	"github.com/go-tenon/tenon/v2/document/convert"
 )
 
 func TestCheckExpandedSaturates(t *testing.T) {

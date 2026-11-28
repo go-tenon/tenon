@@ -16,7 +16,7 @@ import (
 
 	"github.com/redis/go-redis/v9"
 
-	"github.com/go-tenon/tenon/cache"
+	"github.com/go-tenon/tenon/v2/cache"
 )
 
 type article struct {

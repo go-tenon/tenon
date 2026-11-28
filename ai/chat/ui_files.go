@@ -6,7 +6,7 @@ import (
 	"github.com/cockroachdb/errors"
 	"trpc.group/trpc-go/trpc-agent-go/model"
 
-	"github.com/go-tenon/tenon/ai"
+	"github.com/go-tenon/tenon/v2/ai"
 )
 
 // userMessage 把 useChat 的用户消息转换为模型消息：文本片段拼成 Content，文件片段（图片、音频、视频、PDF 等）

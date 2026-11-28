@@ -13,7 +13,7 @@ import (
 	"github.com/cockroachdb/errors"
 	gomail "github.com/wneessen/go-mail"
 
-	"github.com/go-tenon/tenon/doctor"
+	"github.com/go-tenon/tenon/v2/doctor"
 )
 
 const docMail = "docs/libraries/mail.md"

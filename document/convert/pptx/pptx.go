@@ -13,10 +13,10 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/go-tenon/tenon/document/convert"
-	"github.com/go-tenon/tenon/document/internal/mdwrite"
-	"github.com/go-tenon/tenon/document/internal/ooxml"
-	"github.com/go-tenon/tenon/document/internal/source"
+	"github.com/go-tenon/tenon/v2/document/convert"
+	"github.com/go-tenon/tenon/v2/document/internal/mdwrite"
+	"github.com/go-tenon/tenon/v2/document/internal/ooxml"
+	"github.com/go-tenon/tenon/v2/document/internal/source"
 )
 
 // Options 配置 PowerPoint 转换器，零值即默认配置。

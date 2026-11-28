@@ -4,7 +4,7 @@ import (
 	"context"
 	"time"
 
-	"github.com/go-tenon/tenon/lock"
+	"github.com/go-tenon/tenon/v2/lock"
 )
 
 // prefixed 给锁名加上前缀，让每次契约测试使用独立的锁名，多次测试可以共用同一个存储。

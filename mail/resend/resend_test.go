@@ -13,8 +13,8 @@ import (
 
 	resendsdk "github.com/resend/resend-go/v3"
 
-	"github.com/go-tenon/tenon/mail"
-	"github.com/go-tenon/tenon/mail/resend"
+	"github.com/go-tenon/tenon/v2/mail"
+	"github.com/go-tenon/tenon/v2/mail/resend"
 )
 
 type request struct {
