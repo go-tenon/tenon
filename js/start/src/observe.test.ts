@@ -69,4 +69,37 @@ describe("observe bridge", () => {
     })
     expect(reportError).toHaveBeenCalledTimes(1)
   })
+
+  it("cleans up previous router & session subscriptions on rebind and dispose", () => {
+    globalThis.window = {} as Window & typeof globalThis
+    const bridge = createObserveBridge()
+    const unsubRoute = vi.fn()
+    const unsubSession = vi.fn()
+    const sink: ObserveSink = {
+      reportError: vi.fn(),
+      setViewName: vi.fn(),
+      setUser: vi.fn(),
+      clearUser: vi.fn(),
+    }
+    const app: ObservableApp = {
+      router: {
+        state: { matches: [{ routeId: "/" }] },
+        subscribe: () => unsubRoute,
+      },
+      session: {
+        identity: () => null,
+        subscribe: () => ({ unsubscribe: unsubSession }),
+      },
+    }
+
+    bridge.enable(sink)
+    bridge.bind(app)
+    bridge.bind(app)
+    expect(unsubRoute).toHaveBeenCalledTimes(1)
+    expect(unsubSession).toHaveBeenCalledTimes(1)
+
+    bridge.dispose()
+    expect(unsubRoute).toHaveBeenCalledTimes(2)
+    expect(unsubSession).toHaveBeenCalledTimes(2)
+  })
 })

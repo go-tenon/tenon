@@ -42,6 +42,7 @@
     "@types/react-dom": "19.3.0",
     "@vitejs/plugin-react": "6.3.0",
     "ai": "7.0.173",
+    "cronstrue": "3.43.0",
     "dayjs": "1.11.23",
     "electron": "45.2.3",
     "electron-updater": "6.8.12",

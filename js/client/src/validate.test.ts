@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { type Schema, validate } from "./validate"
+import { pickLanguage, type Schema, validate } from "./validate"
 
 const messages = {
   en: { "validation.minimum": "Must be at least {{.Min}}" },
@@ -77,12 +77,14 @@ describe("validate", () => {
     expect(codes(s, { name: "x", extra: 1 })).toEqual(["body.extra validation.unexpected"])
   })
 
-  it("语言回退：主语言，然后是第一种语言；没有模板时提示是错误码", () => {
+  it("语言回退：忽略大小写、主语言、同主语言与空值保留", () => {
     expect(validate({ type: "integer", minimum: 1 }, 0, { messages, language: "zh-TW" })[0].message).toBe("不能小于 1")
+    expect(validate({ type: "integer", minimum: 1 }, 0, { messages, language: "ZH-cn" })[0].message).toBe("不能小于 1")
     expect(validate({ type: "integer", minimum: 1 }, 0, { messages, language: "ja" })[0].message).toBe(
       "Must be at least 1",
     )
     expect(validate({ type: "integer", minimum: 1 }, 0)[0].message).toBe("validation.minimum")
+    expect(pickLanguage({ "en-US": "", en: "fallback" }, "en-us")).toBe("")
   })
 
   it("语言可以是函数：每次校验时取当前语言", () => {
