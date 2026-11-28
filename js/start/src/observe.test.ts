@@ -54,7 +54,19 @@ describe("observe bridge", () => {
     onResolved?.()
     expect(setViewName).toHaveBeenCalledTimes(2)
 
-    bridge.reportError(new Error("boom"), { routeId: "/_app/inbox", pathname: "/t/acme/inbox", error: { status: 500 } })
+    bridge.reportError(new Error("boom"), {
+      routeId: "/_app/inbox",
+      pathname: "/t/acme/inbox",
+      error: {
+        kind: "server",
+        status: 500,
+        code: "server.error",
+        message: "boom",
+        fields: [{ location: "body.name", message: "invalid" }],
+        params: {},
+        requestId: "req-1",
+      },
+    })
     expect(reportError).toHaveBeenCalledTimes(1)
   })
 })
