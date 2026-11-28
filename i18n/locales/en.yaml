@@ -142,3 +142,13 @@ queue.topic.push.deliver.label: Push notification
 queue.topic.push.deliver.description: Sends push notifications to registered mobile devices
 ops.query_rejected: "Query rejected: {{.reason}}"
 ops.query_failed: "Query failed: {{.reason}}"
+feature.not_found: Feature flag not found
+feature.tenant_required: Tenant ID is required when scope is tenant
+feature.scope.everyone: Everyone
+feature.scope.tenant: Tenant
+feature.mode.on: Enabled
+feature.mode.off: Disabled
+feature.mode.force_on: Force enabled
+feature.mode.force_off: Force disabled
+feature.mode.percent: Percentage rollout
+activity.actor.system: System

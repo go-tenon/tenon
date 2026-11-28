@@ -142,3 +142,13 @@ queue.topic.push.deliver.label: 移动端推送
 queue.topic.push.deliver.description: 向已登记的移动设备发送系统推送通知
 ops.query_rejected: "查询被拒绝：{{.reason}}"
 ops.query_failed: "查询失败：{{.reason}}"
+feature.not_found: 功能开关不存在
+feature.tenant_required: 作用域为租户时必须填写租户 ID
+feature.scope.everyone: 全员
+feature.scope.tenant: 租户
+feature.mode.on: 开启
+feature.mode.off: 关闭
+feature.mode.force_on: 强制开启
+feature.mode.force_off: 强制关闭
+feature.mode.percent: 按比例放量
+activity.actor.system: 系统
