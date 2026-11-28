@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"net/http"
 	"strings"
 	"time"
 
@@ -88,6 +89,94 @@ func RequireToken(api *API, validate identity.TokenValidator, permissions ...str
 		return sameOrigin(ctx)
 	}
 	return requireAuth(api, AccessToken, tokenSchemes(session.CookieName()), "Bearer", crossSite, authenticate, permissions...)
+}
+
+// RequirePermissions 是 RequireToken 的泛型封装，允许直接传入自定义字符串权限类型（如 ~string）。
+func RequirePermissions[P ~string](api *API, permissions ...P) func(op *huma.Operation) {
+	names := make([]string, len(permissions))
+	for i, p := range permissions {
+		names[i] = string(p)
+	}
+	return api.RequireToken(names...)
+}
+
+// Authenticate 使用 API 配置的 Token 校验器、会话 Cookie、账号体系、代为登录与租户校验策略对原生 HTTP 请求 r 执行认证与权限校验。
+// 调用前若有租户中间件写入了租户标识（identity.WithTenant），会原样沿用；只读模式（Subject.ReadOnly）拒绝非安全方法请求。
+func (a *API) Authenticate(r *http.Request, permissions ...string) (identity.Subject, error) {
+	if a == nil || a.validate == nil {
+		panic("rest: nil token validator")
+	}
+	if len(a.accounts) == 0 {
+		panic("rest: Options.Accounts is required for authenticated operations")
+	}
+	bearer := httpx.BearerToken(r.Header.Get("Authorization"))
+	cookieToken := a.session.Token(r.Header.Get("Cookie"))
+	if !httpx.SafeMethod(r.Method) && bearer == "" && cookieToken != "" {
+		if !httpx.SameOrigin(r.Header.Get("Sec-Fetch-Site"), r.Header.Get("Origin"), r.Host) {
+			return identity.Subject{}, httpx.ErrCrossSite.New()
+		}
+	}
+	auth := func(c context.Context) (identity.Subject, error) {
+		token := bearer
+		if token == "" {
+			token = cookieToken
+		}
+		if token == "" {
+			return identity.Subject{}, nil
+		}
+		return a.validate(c, token)
+	}
+	policy := identity.Policy{
+		Accounts:      a.accounts,
+		Impersonation: a.impersonation,
+		CheckTenant:   a.checkTenant,
+		AccountScope:  a.accountScope,
+	}
+	sub, err := identity.Establish(r.Context(), auth, policy, permissions...)
+	if err != nil {
+		return identity.Subject{}, err
+	}
+	if sub.ReadOnly && !httpx.SafeMethod(r.Method) {
+		return identity.Subject{}, identity.ErrReadOnly.New()
+	}
+	return sub, nil
+}
+
+// HandleHTTP 在 API 的底层 chi 路由上注册一个需要 Token 认证的原生 HTTP 处理器（常用于文件流、导出表格下载等非 JSON 响应）。
+// 认证失败、权限不足或 fn 返回错误时自动使用 API 的本地化错误与访问日志语义写出 Problem Details；
+// 注册阶段不执行认证依赖校验，支持离线构造路由表与文档。
+func (a *API) HandleHTTP(method, path string, fn func(w http.ResponseWriter, r *http.Request, sub identity.Subject) error, permissions ...string) {
+	if a == nil || fn == nil {
+		panic("rest: HandleHTTP requires non-nil API and handler")
+	}
+	perms := append([]string(nil), permissions...)
+	a.router.MethodFunc(method, path, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		sub, err := a.Authenticate(r, perms...)
+		switch {
+		case err == nil:
+		case identity.Failed(err):
+			a.logger.ErrorContext(r.Context(), "authentication backend failed", "scheme", AccessToken, "error", err)
+			logging.RecordError(trace.SpanFromContext(r.Context()), err)
+			a.WriteError(w, r, huma.NewError(httpx.StatusOf(err), "authentication unavailable"))
+			return
+		case errors.Is(err, identity.ErrUnauthenticated):
+			w.Header().Set("WWW-Authenticate", "Bearer")
+			a.WriteError(w, r, err)
+			return
+		default:
+			a.WriteError(w, r, err)
+			return
+		}
+		reqCtx := identity.WithSubject(r.Context(), sub)
+		if sub.Impersonated() {
+			reqCtx = logging.WithAttrs(reqCtx, slog.String(logging.AttrImpersonator, sub.Impersonator.String()))
+			trace.SpanFromContext(reqCtx).SetAttributes(attribute.String("enduser.impersonator", sub.Impersonator.String()))
+		}
+		if err := fn(w, r.WithContext(reqCtx), sub); err != nil {
+			a.WriteError(w, r, err)
+		}
+	})
 }
 
 // sameOrigin 检查请求来自同一来源，否则返回 403。

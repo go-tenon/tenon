@@ -881,6 +881,93 @@ func (s *Store) Tenants(ctx context.Context, ref identity.Ref) ([]string, error)
 	return tenants, errors.Wrap(err, "authz: tenants")
 }
 
+// RoleMemberCounts 统计域 tenant 中每个角色分配给多少个主体，返回 role_id -> count 映射。
+func (s *Store) RoleMemberCounts(ctx context.Context, tenant string) (map[string]int, error) {
+	var rows []struct {
+		RoleID uuid.UUID `bun:"role_id"`
+		Count  int       `bun:"count"`
+	}
+	err := s.db.NewSelect().Model((*assignmentRow)(nil)).
+		Column("role_id").
+		ColumnExpr("COUNT(DISTINCT (subject_type, subject_id)) AS count").
+		Where("tenant = ?", tenant).
+		GroupExpr("role_id").
+		Scan(ctx, &rows)
+	if err != nil {
+		return nil, errors.Wrap(err, "authz: role member counts")
+	}
+	out := make(map[string]int, len(rows))
+	for _, r := range rows {
+		out[r.RoleID.String()] = r.Count
+	}
+	return out, nil
+}
+
+// TenantCounts 批量统计一组主体 refs 各自加入了多少个租户（不包含平台域 "" 与 AllTenants），返回 ref -> count 映射。
+func (s *Store) TenantCounts(ctx context.Context, refs []identity.Ref) (map[identity.Ref]int, error) {
+	out := make(map[identity.Ref]int, len(refs))
+	if len(refs) == 0 {
+		return out, nil
+	}
+	byType := map[identity.SubjectType][]string{}
+	for _, ref := range refs {
+		if !ref.IsZero() {
+			byType[ref.Type] = append(byType[ref.Type], ref.ID)
+		}
+	}
+	for typ, ids := range byType {
+		var rows []struct {
+			SubjectID string `bun:"subject_id"`
+			Count     int    `bun:"count"`
+		}
+		err := s.db.NewSelect().Model((*assignmentRow)(nil)).
+			Column("subject_id").
+			ColumnExpr("COUNT(DISTINCT tenant) AS count").
+			Where("subject_type = ? AND subject_id IN (?)", typ, bun.List(ids)).
+			Where("tenant NOT IN (?)", bun.List([]string{"", AllTenants})).
+			GroupExpr("subject_id").
+			Scan(ctx, &rows)
+		if err != nil {
+			return nil, errors.Wrap(err, "authz: tenant counts")
+		}
+		for _, r := range rows {
+			out[identity.Ref{Type: typ, ID: r.SubjectID}] = r.Count
+		}
+	}
+	return out, nil
+}
+
+// RoleNames 批量返回在域 tenant 中（或全局域 "" 中）指定角色 ids 对应的角色名称，返回 role_id -> name 映射。
+func (s *Store) RoleNames(ctx context.Context, tenant string, ids []string) (map[string]string, error) {
+	out := make(map[string]string, len(ids))
+	if len(ids) == 0 {
+		return out, nil
+	}
+	parsed := make([]uuid.UUID, 0, len(ids))
+	for _, raw := range ids {
+		if id, err := uuid.Parse(raw); err == nil {
+			parsed = append(parsed, id)
+		}
+	}
+	if len(parsed) == 0 {
+		return out, nil
+	}
+	var rows []roleRow
+	q := s.db.NewSelect().Model(&rows).Column("id", "name").Where("id IN (?)", bun.List(parsed))
+	if tenant == "" {
+		q = q.Where("tenant = ''")
+	} else {
+		q = q.Where("(tenant = ? OR tenant = '')", tenant)
+	}
+	if err := q.Scan(ctx); err != nil {
+		return nil, errors.Wrap(err, "authz: role names")
+	}
+	for _, r := range rows {
+		out[r.ID.String()] = r.Name
+	}
+	return out, nil
+}
+
 // checkRole 检查角色的租户、名称和权限。租户自定义角色不能授予平台域（identity.DomainPlatform）权限。
 func (s *Store) checkRole(r Role) error {
 	if r.Tenant == AllTenants {

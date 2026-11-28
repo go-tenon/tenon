@@ -70,6 +70,9 @@ type Operation struct {
 	CompletedAt *time.Time           `bun:"completed_at"       json:"completed_at,omitempty"` // 变为 completed 或 failed 的时间
 }
 
+// Topic 返回后台操作 id 的进度广播主题名（例如 "operation:<uuid>"）。
+func Topic(id uuid.UUID) string { return "operation:" + id.String() }
+
 // Owner 返回发起操作的主体。它只有 ID、Type 和 Tenant，没有权限；需要权限时由应用重新加载。
 func (op *Operation) Owner() identity.Subject {
 	return identity.Subject{ID: op.OwnerID, Type: op.OwnerType, Tenant: op.Tenant}

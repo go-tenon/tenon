@@ -120,7 +120,7 @@ var rules = map[string]rule{
 	"push/aliyun":       {layerFeature, []string{"internal/aliyunapi", "outbound", "push", "queue"}},
 	"push/pushtest":     {layerFeature, []string{"push"}},
 	"sheet/imports":     {layerFeature, []string{"database", "errorx", "filesystem", "i18n", "identity", "operation", "sheet"}},
-	"sheet/exports":     {layerFeature, []string{"database", "filesystem", "identity", "operation", "sheet"}},
+	"sheet/exports":     {layerFeature, []string{"broadcast", "database", "filesystem", "httpx", "identity", "operation", "sheet"}},
 	"search":            {layerFeature, []string{"database", "errorx", "identity", "internal/indexversion", "operation", "page", "queue"}},
 	"search/gse":        {layerFeature, []string{"search"}},
 	"search/searchcmd":  {layerFeature, []string{"command", "database", "identity", "operation"}},

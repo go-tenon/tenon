@@ -44,15 +44,16 @@ const steerExtension = "trpc_agent.steer.queued_user_message"
 //
 // 同一个对话同时只有一个运行；运行结束后保留一段时间（默认 1 分钟），让断线的客户端接上剩余的事件。
 type Runs struct {
-	app       string
-	runner    runner.Runner
-	sessions  session.Service // 对话存储；使用 UseHistory 时为 nil
-	history   HistoryStore
-	ephemeral session.Service              // 使用 UseHistory 时，每一轮运行的临时会话
-	approval  map[string]tool.CallableTool // 需要审批的工具；RequireApprovalOf 只登记名称，值为 nil
-	choose    func(ctx context.Context, c Conversation) (agent.Agent, error)
-	keep      time.Duration
-	logger    *slog.Logger
+	app         string
+	runner      runner.Runner
+	sessions    session.Service // 对话存储；使用 UseHistory 时为 nil
+	history     HistoryStore
+	ephemeral   session.Service                                             // 使用 UseHistory 时，每一轮运行的临时会话
+	approval    map[string]tool.CallableTool                                // 需要审批的工具；RequireApprovalOf 只登记名称，值为 nil
+	approvalFor func(ctx context.Context, c Conversation) ([]string, error) // 按对话动态返回需要审批的工具名称
+	choose      func(ctx context.Context, c Conversation) (agent.Agent, error)
+	keep        time.Duration
+	logger      *slog.Logger
 
 	runnerOpts []runner.Option
 	cluster    *cluster // 多实例协作，见 Cluster；nil 表示单实例
@@ -88,6 +89,43 @@ func RequireApprovalOf(names ...string) Option {
 			}
 		}
 	}
+}
+
+// RequireApprovalFunc 按对话动态返回需要审批的工具名称列表，与 RequireApproval 和 RequireApprovalOf 合并生效；
+// 适用于每次运行按租户、机器人或角色配置不同审批工具集的场景。fn 为 nil 时 panic。
+func RequireApprovalFunc(fn func(ctx context.Context, c Conversation) ([]string, error)) Option {
+	if fn == nil {
+		panic("chat: nil approval resolver")
+	}
+	return func(rs *Runs) { rs.approvalFor = fn }
+}
+
+// hasApproval 报告 Runs 是否配置了静态或动态工具审批规则。
+func (rs *Runs) hasApproval() bool {
+	return len(rs.approval) > 0 || rs.approvalFor != nil
+}
+
+// approvalSet 返回对话 key 当前轮次需要审批的工具名称集合（合并静态登记与动态规则）。
+func (rs *Runs) approvalSet(ctx context.Context, key session.Key) (map[string]bool, error) {
+	if !rs.hasApproval() {
+		return nil, nil
+	}
+	set := make(map[string]bool, len(rs.approval))
+	for name := range rs.approval {
+		set[name] = true
+	}
+	if rs.approvalFor != nil {
+		extra, err := rs.approvalFor(ctx, rs.conversation(key))
+		if err != nil {
+			return nil, errors.Wrap(err, "chat: resolve approval tools")
+		}
+		for _, name := range extra {
+			if name != "" {
+				set[name] = true
+			}
+		}
+	}
+	return set, nil
 }
 
 // AgentFor 按对话选择运行的 agent，例如按会话所属的 AI 员工取出它的模型、指令和工具。
@@ -270,7 +308,7 @@ func (rs *Runs) startLocal(ctx context.Context, userID, sessionID string, msg mo
 	if rs.localBusy(key) {
 		return nil, ErrBusy.New()
 	}
-	if len(rs.approval) > 0 {
+	if rs.hasApproval() {
 		_, pending, err := rs.pending(ctx, key)
 		if err != nil {
 			return nil, err
@@ -313,6 +351,10 @@ func (rs *Runs) startOwned(ctx context.Context, key session.Key, own *owner, msg
 			}
 		}()
 	}
+	approvalSet, err := rs.approvalSet(ctx, key)
+	if err != nil {
+		return nil, err
+	}
 	rs.mu.Lock()
 	defer rs.mu.Unlock()
 	if rs.draining {
@@ -336,12 +378,13 @@ func (rs *Runs) startOwned(ctx context.Context, key session.Key, own *owner, msg
 	}
 	runCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	r := &Run{
-		ID:      uuid.NewString(),
-		key:     key,
-		rs:      rs,
-		cancel:  cancel,
-		changed: make(chan struct{}),
-		done:    make(chan struct{}),
+		ID:          uuid.NewString(),
+		key:         key,
+		rs:          rs,
+		cancel:      cancel,
+		approvalSet: approvalSet,
+		changed:     make(chan struct{}),
+		done:        make(chan struct{}),
 	}
 	for _, ev := range results {
 		ev.ID = fmt.Sprintf("%s.%d", r.ID, len(r.events))
@@ -352,9 +395,9 @@ func (rs *Runs) startOwned(ctx context.Context, key session.Key, own *owner, msg
 		r.steered, prev.steered = prev.steered, nil
 		prev.mu.Unlock()
 	}
-	if len(rs.approval) > 0 {
-		names := make([]string, 0, len(rs.approval))
-		for name := range rs.approval {
+	if len(approvalSet) > 0 {
+		names := make([]string, 0, len(approvalSet))
+		for name := range approvalSet {
 			names = append(names, name)
 		}
 		opts = append(opts, agent.WithToolExecutionFilter(tool.NewExcludeToolNamesFilter(names...)))
@@ -600,6 +643,10 @@ func (rs *Runs) pending(ctx context.Context, key session.Key) (transcript, []pen
 	if err != nil {
 		return t, nil, err
 	}
+	approvalSet, err := rs.approvalSet(ctx, key)
+	if err != nil {
+		return t, nil, err
+	}
 	var calls []pendingCall
 	answered := map[string]bool{}
 	t.each(func(ev *event.Event, m model.Message) {
@@ -610,7 +657,7 @@ func (rs *Runs) pending(ctx context.Context, key session.Key) (transcript, []pen
 			calls = nil
 			var batch []ToolCall
 			for _, tc := range m.ToolCalls {
-				if _, ok := rs.approval[tc.Function.Name]; ok {
+				if approvalSet[tc.Function.Name] {
 					batch = append(batch, toolCall(tc))
 				}
 			}
@@ -637,11 +684,12 @@ func toolCall(tc model.ToolCall) ToolCall {
 type Run struct {
 	ID string // 唯一标识这次运行。
 
-	key    session.Key
-	rs     *Runs
-	cancel context.CancelFunc
-	remote *mirror // 非 nil 表示这是其他实例上的运行的镜像
-	own    *owner  // 配置了 Cluster 时，本实例上的运行在集群中的一面
+	key         session.Key
+	rs          *Runs
+	cancel      context.CancelFunc
+	approvalSet map[string]bool // 本次运行生效的需审批工具名称集合
+	remote      *mirror         // 非 nil 表示这是其他实例上的运行的镜像
+	own         *owner          // 配置了 Cluster 时，本实例上的运行在集群中的一面
 
 	mu       sync.Mutex
 	events   []Event
@@ -850,7 +898,7 @@ func (r *Run) round(ctx context.Context, msg *model.Message, reqID string, opts 
 func (r *Run) pendingCalls(calls map[string]ToolCall, answered map[string]bool) []ToolCall {
 	var out []ToolCall
 	for id, c := range calls {
-		if _, ok := r.rs.approval[c.Name]; ok && !answered[id] {
+		if r.approvalSet[c.Name] && !answered[id] {
 			out = append(out, c)
 		}
 	}

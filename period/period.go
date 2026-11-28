@@ -267,17 +267,39 @@ func (w Window) Buckets() []string {
 	}
 }
 
+// BucketExpr 返回按 w.Granularity 在参数化时区 ? 下把时间列 column 截断为桶标签字符串的 PostgreSQL 表达式，
+// 格式与 Buckets() 保持一致（Hour 为 YYYY-MM-DD HH24:MI，其余为 YYYY-MM-DD）；column 须为可信的 SQL 列名或表达式，
+// 时区由调用方作为 SQL 参数 w.TimeZone 绑定到其中的 ? 占位符。
+func (w Window) BucketExpr(column string) string {
+	switch w.Granularity {
+	case Hour:
+		return "to_char(date_trunc('hour', " + column + " AT TIME ZONE ?), 'YYYY-MM-DD HH24:MI')"
+	case Week:
+		return "to_char(date_trunc('week', " + column + " AT TIME ZONE ?), 'YYYY-MM-DD')"
+	case Month:
+		return "to_char(date_trunc('month', " + column + " AT TIME ZONE ?), 'YYYY-MM-DD')"
+	default:
+		return "to_char(date_trunc('day', " + column + " AT TIME ZONE ?), 'YYYY-MM-DD')"
+	}
+}
+
 // FillSeries 把稀疏的聚合结果 rows 按 w.Buckets() 补齐为连续序列，缺失的时间桶用 zero(bucket) 填充；
 // 返回值永远是非 nil 切片。
 func FillSeries[T any](w Window, rows []T, key func(T) string, zero func(bucket string) T) []T {
-	buckets := w.Buckets()
 	byKey := make(map[string]T, len(rows))
 	for _, r := range rows {
 		byKey[key(r)] = r
 	}
+	return FillSeriesMap(w, byKey, zero)
+}
+
+// FillSeriesMap 把按时间桶索引的聚合结果 byBucket 依 w.Buckets() 顺序补齐为连续序列，
+// 缺失的时间桶用 zero(bucket) 填充；返回值永远是非 nil 切片。
+func FillSeriesMap[T any](w Window, byBucket map[string]T, zero func(bucket string) T) []T {
+	buckets := w.Buckets()
 	out := make([]T, len(buckets))
 	for i, b := range buckets {
-		if v, ok := byKey[b]; ok {
+		if v, ok := byBucket[b]; ok {
 			out[i] = v
 		} else {
 			out[i] = zero(b)

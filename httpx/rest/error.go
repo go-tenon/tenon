@@ -11,11 +11,13 @@ import (
 
 	"github.com/cockroachdb/errors"
 	"github.com/danielgtaylor/huma/v2"
+	"go.opentelemetry.io/otel/trace"
 
 	"github.com/go-tenon/tenon/contract"
 	"github.com/go-tenon/tenon/errorx"
 	"github.com/go-tenon/tenon/httpx"
 	"github.com/go-tenon/tenon/i18n"
+	"github.com/go-tenon/tenon/logging"
 )
 
 // ErrorModel 在 Huma 原生 Problem Details 上增加业务错误码和字段错误的验证规则。
@@ -207,4 +209,32 @@ func writeError(api huma.API, ctx huma.Context, se huma.StatusError) {
 	ctx.SetHeader("Content-Type", ct)
 	ctx.SetStatus(status)
 	_ = api.Marshal(ctx.BodyWriter(), ct, body)
+}
+
+// WriteError 在 Huma 处理器之外的原生 HTTP 路由（例如文件/导出流式下载）中输出本地化 Problem Details 错误，
+// 并按 API 规则记录 5xx 日志与链路错误。err 为 nil 时不做任何输出。
+func (a *API) WriteError(w http.ResponseWriter, r *http.Request, err error) {
+	if err == nil {
+		return
+	}
+	ctx := r.Context()
+	se := a.httpError(ctx, err)
+	if se.GetStatus() >= 500 {
+		a.logger.ErrorContext(ctx, "request failed", "error", err)
+		logging.RecordError(trace.SpanFromContext(ctx), err)
+	}
+	if he, ok := se.(huma.HeadersError); ok {
+		for k, values := range he.GetHeaders() {
+			for _, v := range values {
+				w.Header().Add(k, v)
+			}
+		}
+	}
+	ct := "application/problem+json"
+	if cf, ok := se.(huma.ContentTypeFilter); ok {
+		ct = cf.ContentType("application/json")
+	}
+	w.Header().Set("Content-Type", ct)
+	w.WriteHeader(se.GetStatus())
+	_ = json.NewEncoder(w).Encode(se)
 }

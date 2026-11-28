@@ -147,6 +147,19 @@ func IsActiveType(contentType string) bool {
 	return activeTypes[mediaType(contentType)]
 }
 
+// isBlockedActiveUpload 报告上传的文件名、声明 MIME 或前导字节内容是否属于可直接执行脚本的活跃内容。
+func isBlockedActiveUpload(filename, declaredMIME string, sniffBuf []byte) bool {
+	if IsActiveType(declaredMIME) || IsActiveType(http.DetectContentType(sniffBuf)) || looksLikeActiveMarkup(sniffBuf) {
+		return true
+	}
+	switch strings.ToLower(path.Ext(strings.TrimSpace(filename))) {
+	case ".html", ".htm", ".xhtml", ".svg", ".svgz", ".xml", ".js", ".mjs":
+		return true
+	default:
+		return false
+	}
+}
+
 // detectContentType 从已上传的对象内容识别真实 MIME 类型：在 http.DetectContentType 之外，
 // 进一步识别主流音视频容器（MP4/QuickTime/WebM/Ogg/WAV/MP3/AAC/FLAC）、OOXML（docx/xlsx/pptx）、
 // OLE2（doc/xls/ppt）以及安全的纯文本格式（txt/log/csv/md/json）。
