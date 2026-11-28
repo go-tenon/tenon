@@ -10,9 +10,9 @@ import (
 
 	"github.com/cockroachdb/errors"
 
-	"github.com/go-tenon/tenon/logging/logtest"
-	"github.com/go-tenon/tenon/sms"
-	"github.com/go-tenon/tenon/sms/smstest"
+	"github.com/go-tenon/tenon/v2/logging/logtest"
+	"github.com/go-tenon/tenon/v2/sms"
+	"github.com/go-tenon/tenon/v2/sms/smstest"
 )
 
 func code() sms.Message {

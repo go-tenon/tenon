@@ -8,11 +8,11 @@ import (
 	"github.com/stretchr/testify/require"
 	"github.com/uptrace/bun"
 
-	"github.com/go-tenon/tenon/database"
-	"github.com/go-tenon/tenon/database/dbtest"
-	"github.com/go-tenon/tenon/errorx"
-	"github.com/go-tenon/tenon/identity"
-	"github.com/go-tenon/tenon/savedview"
+	"github.com/go-tenon/tenon/v2/database"
+	"github.com/go-tenon/tenon/v2/database/dbtest"
+	"github.com/go-tenon/tenon/v2/errorx"
+	"github.com/go-tenon/tenon/v2/identity"
+	"github.com/go-tenon/tenon/v2/savedview"
 )
 
 type filterConfig struct {

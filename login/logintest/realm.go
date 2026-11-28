@@ -6,10 +6,10 @@ import (
 
 	"github.com/uptrace/bun"
 
-	"github.com/go-tenon/tenon/crypt"
-	"github.com/go-tenon/tenon/hashing"
-	"github.com/go-tenon/tenon/login"
-	"github.com/go-tenon/tenon/ratelimit"
+	"github.com/go-tenon/tenon/v2/crypt"
+	"github.com/go-tenon/tenon/v2/hashing"
+	"github.com/go-tenon/tenon/v2/login"
+	"github.com/go-tenon/tenon/v2/ratelimit"
 )
 
 // Realm 返回测试用的 login.Realm：opts 中没有设置的 Hasher、Crypt、Attempts、Sends 用适合测试的值补上——

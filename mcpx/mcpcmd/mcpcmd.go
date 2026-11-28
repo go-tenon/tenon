@@ -10,9 +10,9 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/spf13/cobra"
 
-	"github.com/go-tenon/tenon/command"
-	"github.com/go-tenon/tenon/identity"
-	"github.com/go-tenon/tenon/mcpx"
+	"github.com/go-tenon/tenon/v2/command"
+	"github.com/go-tenon/tenon/v2/identity"
+	"github.com/go-tenon/tenon/v2/mcpx"
 )
 
 // New 返回 mcp 命令：

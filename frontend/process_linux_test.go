@@ -30,8 +30,8 @@ import (
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 
-	"github.com/go-tenon/tenon/httpx"
-	"github.com/go-tenon/tenon/logging"
+	"github.com/go-tenon/tenon/v2/httpx"
+	"github.com/go-tenon/tenon/v2/logging"
 )
 
 // 测试二进制自己充当 SSR 进程（FAKE_SSR）和托管它的 Go 进程（FAKE_HOST），测试不依赖 Bun。

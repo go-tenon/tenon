@@ -13,9 +13,9 @@ import (
 
 	"github.com/cockroachdb/errors"
 
-	"github.com/go-tenon/tenon/health"
-	"github.com/go-tenon/tenon/httpx"
-	"github.com/go-tenon/tenon/logging/logtest"
+	"github.com/go-tenon/tenon/v2/health"
+	"github.com/go-tenon/tenon/v2/httpx"
+	"github.com/go-tenon/tenon/v2/logging/logtest"
 )
 
 type readyBody struct {

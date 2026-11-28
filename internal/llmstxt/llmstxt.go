@@ -26,7 +26,7 @@ const header = `# Tenon
 
 The documentation is written in Chinese and organized by topic. Each link below is the Markdown source of one page on the main branch; read only the pages a task needs.
 
-In a Tenon project, the documentation that matches the framework version in go.mod is in the Go module cache: ` + "`go list -m -f '{{.Dir}}' github.com/go-tenon/tenon`" + ` prints the directory, and the pages are in its docs directory.
+In a Tenon project, the documentation that matches the framework version in go.mod is in the Go module cache: ` + "`go list -m -f '{{.Dir}}' github.com/go-tenon/tenon/v2`" + ` prints the directory, and the pages are in its docs directory.
 
 `
 

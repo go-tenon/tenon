@@ -10,8 +10,8 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/go-tenon/tenon/cmd/tenon/internal/deploy"
-	"github.com/go-tenon/tenon/cmd/tenon/internal/project"
+	"github.com/go-tenon/tenon/v2/cmd/tenon/internal/deploy"
+	"github.com/go-tenon/tenon/v2/cmd/tenon/internal/project"
 )
 
 // deployCommand 返回 tenon deploy 命令及其子命令：基于 SSH 和 systemd 执行原生单二进制零停机部署与远端运维，

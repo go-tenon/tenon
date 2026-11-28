@@ -10,12 +10,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/go-tenon/tenon/authz"
-	"github.com/go-tenon/tenon/database"
-	"github.com/go-tenon/tenon/database/dbtest"
-	"github.com/go-tenon/tenon/errorx"
-	"github.com/go-tenon/tenon/httpx/rest"
-	"github.com/go-tenon/tenon/identity"
+	"github.com/go-tenon/tenon/v2/authz"
+	"github.com/go-tenon/tenon/v2/database"
+	"github.com/go-tenon/tenon/v2/database/dbtest"
+	"github.com/go-tenon/tenon/v2/errorx"
+	"github.com/go-tenon/tenon/v2/httpx/rest"
+	"github.com/go-tenon/tenon/v2/identity"
 )
 
 var catalog = authz.Catalog{

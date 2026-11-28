@@ -4,7 +4,7 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/go-tenon/tenon/doctor"
+	"github.com/go-tenon/tenon/v2/doctor"
 )
 
 const docVector = "docs/ai/vector.md#reindexing"

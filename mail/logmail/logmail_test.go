@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/go-tenon/tenon/mail"
-	"github.com/go-tenon/tenon/mail/logmail"
+	"github.com/go-tenon/tenon/v2/mail"
+	"github.com/go-tenon/tenon/v2/mail/logmail"
 )
 
 func TestMailer(t *testing.T) {

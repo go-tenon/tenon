@@ -10,7 +10,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/nats-io/nats.go/jetstream"
 
-	"github.com/go-tenon/tenon/errorx"
+	"github.com/go-tenon/tenon/v2/errorx"
 )
 
 func TestBackoff(t *testing.T) {

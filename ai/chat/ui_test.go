@@ -18,9 +18,9 @@ import (
 	"trpc.group/trpc-go/trpc-agent-go/model"
 	"trpc.group/trpc-go/trpc-agent-go/tool"
 
-	"github.com/go-tenon/tenon/ai/chat"
-	"github.com/go-tenon/tenon/ai/chat/chattest"
-	"github.com/go-tenon/tenon/httpx/rest"
+	"github.com/go-tenon/tenon/v2/ai/chat"
+	"github.com/go-tenon/tenon/v2/ai/chat/chattest"
+	"github.com/go-tenon/tenon/v2/httpx/rest"
 )
 
 type chatInput struct {

@@ -14,11 +14,11 @@ import (
 	"github.com/google/uuid"
 	"github.com/uptrace/bun"
 
-	"github.com/go-tenon/tenon/cache"
-	"github.com/go-tenon/tenon/database"
-	"github.com/go-tenon/tenon/errorx"
-	"github.com/go-tenon/tenon/identity"
-	"github.com/go-tenon/tenon/logging"
+	"github.com/go-tenon/tenon/v2/cache"
+	"github.com/go-tenon/tenon/v2/database"
+	"github.com/go-tenon/tenon/v2/errorx"
+	"github.com/go-tenon/tenon/v2/identity"
+	"github.com/go-tenon/tenon/v2/logging"
 )
 
 // AllTenants 是分配角色时表示“所有租户”的域，例如让运营人员在每个租户中都有只读支持权限。

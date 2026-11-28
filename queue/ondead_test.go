@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/go-tenon/tenon/queue"
-	"github.com/go-tenon/tenon/queue/queuetest"
+	"github.com/go-tenon/tenon/v2/queue"
+	"github.com/go-tenon/tenon/v2/queue/queuetest"
 )
 
 func TestOnDeadAndDedupKey(t *testing.T) {

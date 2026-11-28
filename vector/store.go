@@ -15,7 +15,7 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
-	"github.com/go-tenon/tenon/ai"
+	"github.com/go-tenon/tenon/v2/ai"
 )
 
 // validPrefix 是 collection 名称前缀的格式。

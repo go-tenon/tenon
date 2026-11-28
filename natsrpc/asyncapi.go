@@ -9,8 +9,8 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/nats-io/nats.go/micro"
 
-	"github.com/go-tenon/tenon/contract"
-	"github.com/go-tenon/tenon/identity"
+	"github.com/go-tenon/tenon/v2/contract"
+	"github.com/go-tenon/tenon/v2/identity"
 )
 
 // schemaPrefix 是 AsyncAPI 文档中命名类型的引用前缀，与 OpenAPI 文档相同；名称同样由 contract.SchemaName 得出，

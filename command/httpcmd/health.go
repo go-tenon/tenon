@@ -10,8 +10,8 @@ import (
 	"github.com/cockroachdb/errors"
 	"github.com/spf13/cobra"
 
-	"github.com/go-tenon/tenon/command"
-	"github.com/go-tenon/tenon/httpx"
+	"github.com/go-tenon/tenon/v2/command"
+	"github.com/go-tenon/tenon/v2/httpx"
 )
 
 // LivePath 是 health 命令请求的存活检查路径，应用在路由中注册它，例如 router.Get(LivePath, ...)。

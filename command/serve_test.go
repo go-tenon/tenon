@@ -11,8 +11,8 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/go-tenon/tenon/cleanup"
-	"github.com/go-tenon/tenon/command"
+	"github.com/go-tenon/tenon/v2/cleanup"
+	"github.com/go-tenon/tenon/v2/command"
 )
 
 // serveApp 是 serve 测试的应用：记录 open、各部分的装配、运行和资源的关闭。

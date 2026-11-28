@@ -7,7 +7,7 @@ import (
 
 	"github.com/cockroachdb/errors"
 
-	"github.com/go-tenon/tenon/errorx"
+	"github.com/go-tenon/tenon/v2/errorx"
 )
 
 // HandleOption 调整 Topic.Handle 注册的处理函数，没有指定的沿用 Worker 的 Config。

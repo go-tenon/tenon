@@ -8,10 +8,10 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
-	"github.com/go-tenon/tenon/contract"
-	"github.com/go-tenon/tenon/enum"
-	"github.com/go-tenon/tenon/httpx/rest"
-	"github.com/go-tenon/tenon/i18n"
+	"github.com/go-tenon/tenon/v2/contract"
+	"github.com/go-tenon/tenon/v2/enum"
+	"github.com/go-tenon/tenon/v2/httpx/rest"
+	"github.com/go-tenon/tenon/v2/i18n"
 )
 
 type articleStatus string

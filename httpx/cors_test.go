@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/go-tenon/tenon/httpx"
+	"github.com/go-tenon/tenon/v2/httpx"
 )
 
 func corsHandler(t *testing.T, origins ...string) (http.Handler, *int) {

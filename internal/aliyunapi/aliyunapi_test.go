@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/go-tenon/tenon/outbound/outboundtest"
+	"github.com/go-tenon/tenon/v2/outbound/outboundtest"
 )
 
 func TestAuthorization(t *testing.T) {

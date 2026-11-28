@@ -8,10 +8,10 @@ import (
 	"github.com/google/uuid"
 	"github.com/uptrace/bun"
 
-	"github.com/go-tenon/tenon/database"
-	"github.com/go-tenon/tenon/identity"
-	"github.com/go-tenon/tenon/logging"
-	"github.com/go-tenon/tenon/page"
+	"github.com/go-tenon/tenon/v2/database"
+	"github.com/go-tenon/tenon/v2/identity"
+	"github.com/go-tenon/tenon/v2/logging"
+	"github.com/go-tenon/tenon/v2/page"
 )
 
 // DefaultPerPage 是 List 在 Query.Page.PerPage 不大于 0 时每页返回的条数。

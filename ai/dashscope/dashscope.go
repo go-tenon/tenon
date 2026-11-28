@@ -15,9 +15,9 @@ import (
 	"github.com/cockroachdb/errors"
 	oa "github.com/openai/openai-go"
 
-	"github.com/go-tenon/tenon/ai"
-	"github.com/go-tenon/tenon/ai/openai"
-	"github.com/go-tenon/tenon/ai/systemone"
+	"github.com/go-tenon/tenon/v2/ai"
+	"github.com/go-tenon/tenon/v2/ai/openai"
+	"github.com/go-tenon/tenon/v2/ai/systemone"
 )
 
 const (

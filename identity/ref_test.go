@@ -3,7 +3,7 @@ package identity_test
 import (
 	"testing"
 
-	"github.com/go-tenon/tenon/identity"
+	"github.com/go-tenon/tenon/v2/identity"
 )
 
 func TestRef(t *testing.T) {

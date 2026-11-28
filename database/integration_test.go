@@ -10,8 +10,8 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
-	"github.com/go-tenon/tenon/database/dbtest"
-	"github.com/go-tenon/tenon/database/migrate"
+	"github.com/go-tenon/tenon/v2/database/dbtest"
+	"github.com/go-tenon/tenon/v2/database/migrate"
 )
 
 func TestNonTransactionalMigrationRequiresManualRecovery(t *testing.T) {

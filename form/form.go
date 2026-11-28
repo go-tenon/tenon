@@ -17,8 +17,8 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
-	"github.com/go-tenon/tenon/contract"
-	"github.com/go-tenon/tenon/i18n"
+	"github.com/go-tenon/tenon/v2/contract"
+	"github.com/go-tenon/tenon/v2/i18n"
 )
 
 // Decode 按 T 的 Huma 标签转换、验证 values 并解码为 T。

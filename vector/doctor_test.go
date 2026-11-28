@@ -5,11 +5,11 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/go-tenon/tenon/ai/aitest"
-	"github.com/go-tenon/tenon/database/dbtest"
-	"github.com/go-tenon/tenon/doctor"
-	"github.com/go-tenon/tenon/vector"
-	"github.com/go-tenon/tenon/vector/vectortest"
+	"github.com/go-tenon/tenon/v2/ai/aitest"
+	"github.com/go-tenon/tenon/v2/database/dbtest"
+	"github.com/go-tenon/tenon/v2/doctor"
+	"github.com/go-tenon/tenon/v2/vector"
+	"github.com/go-tenon/tenon/v2/vector/vectortest"
 )
 
 // indexResult 返回 store 上 chunks 索引的检查结果，并确认 Qdrant 连得上。

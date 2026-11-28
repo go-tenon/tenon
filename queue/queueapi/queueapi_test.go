@@ -17,14 +17,14 @@ import (
 	"github.com/google/uuid"
 	"github.com/uptrace/bun"
 
-	"github.com/go-tenon/tenon/database/dbtest"
-	"github.com/go-tenon/tenon/httpx"
-	"github.com/go-tenon/tenon/httpx/rest"
-	"github.com/go-tenon/tenon/i18n"
-	"github.com/go-tenon/tenon/identity"
-	"github.com/go-tenon/tenon/queue"
-	"github.com/go-tenon/tenon/queue/queueapi"
-	"github.com/go-tenon/tenon/queue/queuetest"
+	"github.com/go-tenon/tenon/v2/database/dbtest"
+	"github.com/go-tenon/tenon/v2/httpx"
+	"github.com/go-tenon/tenon/v2/httpx/rest"
+	"github.com/go-tenon/tenon/v2/i18n"
+	"github.com/go-tenon/tenon/v2/identity"
+	"github.com/go-tenon/tenon/v2/queue"
+	"github.com/go-tenon/tenon/v2/queue/queueapi"
+	"github.com/go-tenon/tenon/v2/queue/queuetest"
 )
 
 func insertFailed(t *testing.T, db bun.IDB, topic string, age time.Duration) uuid.UUID {

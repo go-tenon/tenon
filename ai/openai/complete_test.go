@@ -7,8 +7,8 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"github.com/go-tenon/tenon/ai"
-	"github.com/go-tenon/tenon/ai/openai"
+	"github.com/go-tenon/tenon/v2/ai"
+	"github.com/go-tenon/tenon/v2/ai/openai"
 )
 
 // TestComplete 检查 Client.Complete 按标准 OpenAI Chat Completions 协议发送参数并返回回答，以及使用自定义 HTTPClient。

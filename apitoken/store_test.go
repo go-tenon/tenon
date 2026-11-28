@@ -15,10 +15,10 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
-	"github.com/go-tenon/tenon/apitoken"
-	"github.com/go-tenon/tenon/database/dbtest"
-	"github.com/go-tenon/tenon/httpx/rest"
-	"github.com/go-tenon/tenon/identity"
+	"github.com/go-tenon/tenon/v2/apitoken"
+	"github.com/go-tenon/tenon/v2/database/dbtest"
+	"github.com/go-tenon/tenon/v2/httpx/rest"
+	"github.com/go-tenon/tenon/v2/identity"
 )
 
 // testConfig：最长 10 小时，空闲 1 小时，“记住我”空闲 3 小时。

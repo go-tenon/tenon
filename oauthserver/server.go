@@ -16,13 +16,13 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/uptrace/bun"
 
-	"github.com/go-tenon/tenon/apitoken"
-	"github.com/go-tenon/tenon/errorx"
-	"github.com/go-tenon/tenon/httpx"
-	"github.com/go-tenon/tenon/identity"
-	"github.com/go-tenon/tenon/logging"
-	"github.com/go-tenon/tenon/mcpx"
-	"github.com/go-tenon/tenon/outbound"
+	"github.com/go-tenon/tenon/v2/apitoken"
+	"github.com/go-tenon/tenon/v2/errorx"
+	"github.com/go-tenon/tenon/v2/httpx"
+	"github.com/go-tenon/tenon/v2/identity"
+	"github.com/go-tenon/tenon/v2/logging"
+	"github.com/go-tenon/tenon/v2/mcpx"
+	"github.com/go-tenon/tenon/v2/outbound"
 )
 
 // 授权请求本身有问题、留在本站显示的错误：授权端点把错误码交给同意页（ConsentURL?error=…），同意页的接口返回 422。

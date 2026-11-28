@@ -16,9 +16,9 @@ import (
 	"github.com/cockroachdb/errors"
 	"github.com/uptrace/bun"
 
-	"github.com/go-tenon/tenon/crypt"
-	"github.com/go-tenon/tenon/database"
-	"github.com/go-tenon/tenon/errorx"
+	"github.com/go-tenon/tenon/v2/crypt"
+	"github.com/go-tenon/tenon/v2/database"
+	"github.com/go-tenon/tenon/v2/errorx"
 )
 
 // secretPrefix 标记已由 crypt.Crypt 加密保存的 settings:"secret" 字段值。

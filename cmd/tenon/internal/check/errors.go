@@ -15,8 +15,8 @@ import (
 	"github.com/cockroachdb/errors"
 	"go.yaml.in/yaml/v4"
 
-	"github.com/go-tenon/tenon/cmd/tenon/internal/dev"
-	"github.com/go-tenon/tenon/cmd/tenon/internal/project"
+	"github.com/go-tenon/tenon/v2/cmd/tenon/internal/dev"
+	"github.com/go-tenon/tenon/v2/cmd/tenon/internal/project"
 )
 
 // errorCode 是代码中用 errorx.Define 定义的一条业务错误码。

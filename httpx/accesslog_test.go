@@ -11,9 +11,9 @@ import (
 	"github.com/go-chi/chi/v5"
 	slogformatter "github.com/samber/slog-formatter"
 
-	"github.com/go-tenon/tenon/httpx"
-	"github.com/go-tenon/tenon/logging"
-	"github.com/go-tenon/tenon/logging/logtest"
+	"github.com/go-tenon/tenon/v2/httpx"
+	"github.com/go-tenon/tenon/v2/logging"
+	"github.com/go-tenon/tenon/v2/logging/logtest"
 )
 
 func serve(h http.Handler, method, path string) *httptest.ResponseRecorder {

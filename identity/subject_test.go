@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/go-tenon/tenon/identity"
+	"github.com/go-tenon/tenon/v2/identity"
 )
 
 func TestSubjectContext(t *testing.T) {

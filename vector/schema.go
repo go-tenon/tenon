@@ -10,7 +10,7 @@ import (
 	"github.com/cockroachdb/errors"
 	"github.com/qdrant/go-client/qdrant"
 
-	"github.com/go-tenon/tenon/search"
+	"github.com/go-tenon/tenon/v2/search"
 )
 
 var (

@@ -11,7 +11,7 @@ import (
 	"github.com/spf13/cobra"
 	"golang.org/x/term"
 
-	"github.com/go-tenon/tenon/errorx"
+	"github.com/go-tenon/tenon/v2/errorx"
 )
 
 // ErrSecretMismatch 表示 ReadSecret 要求输入两次时，两次输入的值不同。

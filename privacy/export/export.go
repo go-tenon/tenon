@@ -28,12 +28,12 @@ import (
 	"github.com/google/uuid"
 	"github.com/uptrace/bun"
 
-	"github.com/go-tenon/tenon/database"
-	"github.com/go-tenon/tenon/errorx"
-	"github.com/go-tenon/tenon/filesystem"
-	"github.com/go-tenon/tenon/identity"
-	"github.com/go-tenon/tenon/operation"
-	"github.com/go-tenon/tenon/privacy"
+	"github.com/go-tenon/tenon/v2/database"
+	"github.com/go-tenon/tenon/v2/errorx"
+	"github.com/go-tenon/tenon/v2/filesystem"
+	"github.com/go-tenon/tenon/v2/identity"
+	"github.com/go-tenon/tenon/v2/operation"
+	"github.com/go-tenon/tenon/v2/privacy"
 )
 
 // Kind 是导出个人数据的操作类型，出现在 operation.Operation.Kind 中。

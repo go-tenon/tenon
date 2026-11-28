@@ -4,7 +4,7 @@
 
 The documentation is written in Chinese and organized by topic. Each link below is the Markdown source of one page on the main branch; read only the pages a task needs.
 
-In a Tenon project, the documentation that matches the framework version in go.mod is in the Go module cache: `go list -m -f '{{.Dir}}' github.com/go-tenon/tenon` prints the directory, and the pages are in its docs directory.
+In a Tenon project, the documentation that matches the framework version in go.mod is in the Go module cache: `go list -m -f '{{.Dir}}' github.com/go-tenon/tenon/v2` prints the directory, and the pages are in its docs directory.
 
 Tenon 是用 Go 构建后端服务的框架。业务逻辑写成[业务动作](https://raw.githubusercontent.com/go-tenon/tenon/main/docs/concepts/actions.md)，HTTP 接口、网页、队列、定时任务、命令行、MCP 工具和 RPC 都是调用它的入口。框架直接使用社区组件：chi、Huma、slog、Bun、goose、Cobra，前端是 React、Mantine 和 TanStack Start。
 

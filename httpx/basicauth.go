@@ -7,7 +7,7 @@ import (
 
 	"go.opentelemetry.io/otel/trace"
 
-	"github.com/go-tenon/tenon/logging"
+	"github.com/go-tenon/tenon/v2/logging"
 )
 
 // basicUserKey 是 Basic 认证的用户名在 context 中的键。

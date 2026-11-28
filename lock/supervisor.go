@@ -9,7 +9,7 @@ import (
 
 	"github.com/cockroachdb/errors"
 
-	"github.com/go-tenon/tenon/logging"
+	"github.com/go-tenon/tenon/v2/logging"
 )
 
 var (

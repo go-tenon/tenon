@@ -17,15 +17,15 @@ import (
 	"github.com/qdrant/go-client/qdrant"
 	"github.com/uptrace/bun"
 
-	"github.com/go-tenon/tenon/ai"
-	"github.com/go-tenon/tenon/ai/aitest"
-	"github.com/go-tenon/tenon/database"
-	"github.com/go-tenon/tenon/database/dbtest"
-	"github.com/go-tenon/tenon/operation"
-	"github.com/go-tenon/tenon/queue"
-	"github.com/go-tenon/tenon/queue/queuetest"
-	"github.com/go-tenon/tenon/vector"
-	"github.com/go-tenon/tenon/vector/vectortest"
+	"github.com/go-tenon/tenon/v2/ai"
+	"github.com/go-tenon/tenon/v2/ai/aitest"
+	"github.com/go-tenon/tenon/v2/database"
+	"github.com/go-tenon/tenon/v2/database/dbtest"
+	"github.com/go-tenon/tenon/v2/operation"
+	"github.com/go-tenon/tenon/v2/queue"
+	"github.com/go-tenon/tenon/v2/queue/queuetest"
+	"github.com/go-tenon/tenon/v2/vector"
+	"github.com/go-tenon/tenon/v2/vector/vectortest"
 )
 
 const dims = 32

@@ -15,8 +15,8 @@ import (
 	"github.com/johannesboyne/gofakes3"
 	"github.com/johannesboyne/gofakes3/backend/s3mem"
 
-	"github.com/go-tenon/tenon/doctor"
-	s3disk "github.com/go-tenon/tenon/filesystem/s3"
+	"github.com/go-tenon/tenon/v2/doctor"
+	s3disk "github.com/go-tenon/tenon/v2/filesystem/s3"
 )
 
 // fakeDisk 连接内存 S3 服务，publicURL 为空时用服务自己的 path-style 地址作为公开地址：内存服务不检查权限，对象可以直接下载。

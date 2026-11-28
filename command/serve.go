@@ -9,7 +9,7 @@ import (
 	"github.com/cockroachdb/errors"
 	"github.com/spf13/cobra"
 
-	"github.com/go-tenon/tenon/cleanup"
+	"github.com/go-tenon/tenon/v2/cleanup"
 )
 
 // Part 是常驻进程中的一个运行部分，例如 HTTP 服务、RPC 服务、队列 worker、定时任务调度器。

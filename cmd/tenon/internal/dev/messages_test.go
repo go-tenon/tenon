@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/go-tenon/tenon/cmd/tenon/internal/dev"
-	"github.com/go-tenon/tenon/cmd/tenon/internal/project"
+	"github.com/go-tenon/tenon/v2/cmd/tenon/internal/dev"
+	"github.com/go-tenon/tenon/v2/cmd/tenon/internal/project"
 )
 
 // TestWriteMessages 检查前端的界面文字目录：只读取这个前端的翻译文件，复数消息保留各个形式，缺少的消息给出提示，

@@ -18,11 +18,11 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"go.opentelemetry.io/otel/trace"
 
-	"github.com/go-tenon/tenon/contract"
-	"github.com/go-tenon/tenon/errorx"
-	"github.com/go-tenon/tenon/httpx"
-	"github.com/go-tenon/tenon/identity"
-	"github.com/go-tenon/tenon/logging"
+	"github.com/go-tenon/tenon/v2/contract"
+	"github.com/go-tenon/tenon/v2/errorx"
+	"github.com/go-tenon/tenon/v2/httpx"
+	"github.com/go-tenon/tenon/v2/identity"
+	"github.com/go-tenon/tenon/v2/logging"
 )
 
 // toolName 是工具名的格式：小写字母开头，小写字母、数字和下划线，例如 article_publish。

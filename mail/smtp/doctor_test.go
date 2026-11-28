@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/go-tenon/tenon/doctor"
-	"github.com/go-tenon/tenon/mail/smtp"
+	"github.com/go-tenon/tenon/v2/doctor"
+	"github.com/go-tenon/tenon/v2/mail/smtp"
 )
 
 func check(t *testing.T, cfg smtp.Config) doctor.DoctorResult {

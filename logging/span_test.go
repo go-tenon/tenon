@@ -13,8 +13,8 @@ import (
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 	"go.opentelemetry.io/otel/trace"
 
-	"github.com/go-tenon/tenon/errorx"
-	"github.com/go-tenon/tenon/logging"
+	"github.com/go-tenon/tenon/v2/errorx"
+	"github.com/go-tenon/tenon/v2/logging"
 )
 
 var errSlugTaken = errorx.Define(errorx.Internal, "article.slug_taken")

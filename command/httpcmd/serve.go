@@ -4,8 +4,8 @@ import (
 	"context"
 	"net/http"
 
-	"github.com/go-tenon/tenon/command"
-	"github.com/go-tenon/tenon/httpx"
+	"github.com/go-tenon/tenon/v2/command"
+	"github.com/go-tenon/tenon/v2/httpx"
 )
 
 // ServeOptions 返回与常驻进程 d 协同零停机热重载的 httpx.Serve 选项：

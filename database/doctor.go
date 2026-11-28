@@ -9,7 +9,7 @@ import (
 
 	"github.com/uptrace/bun"
 
-	"github.com/go-tenon/tenon/doctor"
+	"github.com/go-tenon/tenon/v2/doctor"
 )
 
 const (

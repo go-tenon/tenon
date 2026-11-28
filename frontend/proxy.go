@@ -13,7 +13,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"go.opentelemetry.io/otel/propagation"
 
-	"github.com/go-tenon/tenon/logging"
+	"github.com/go-tenon/tenon/v2/logging"
 )
 
 // DefaultCSP 是 HTML 响应默认的 Content-Security-Policy：脚本只能来自本站，内联脚本必须带这次请求的 nonce；

@@ -7,9 +7,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/go-tenon/tenon/captcha"
-	"github.com/go-tenon/tenon/errorx"
-	"github.com/go-tenon/tenon/outbound/outboundtest"
+	"github.com/go-tenon/tenon/v2/captcha"
+	"github.com/go-tenon/tenon/v2/errorx"
+	"github.com/go-tenon/tenon/v2/outbound/outboundtest"
 )
 
 const siteverify = "POST " + captcha.Turnstile

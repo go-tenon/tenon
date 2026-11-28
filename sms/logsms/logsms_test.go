@@ -6,9 +6,9 @@ import (
 
 	"github.com/cockroachdb/errors"
 
-	"github.com/go-tenon/tenon/logging/logtest"
-	"github.com/go-tenon/tenon/sms"
-	"github.com/go-tenon/tenon/sms/logsms"
+	"github.com/go-tenon/tenon/v2/logging/logtest"
+	"github.com/go-tenon/tenon/v2/sms"
+	"github.com/go-tenon/tenon/v2/sms/logsms"
 )
 
 func TestSend(t *testing.T) {

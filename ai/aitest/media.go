@@ -16,7 +16,7 @@ import (
 
 	"github.com/cockroachdb/errors"
 
-	"github.com/go-tenon/tenon/ai"
+	"github.com/go-tenon/tenon/v2/ai"
 )
 
 // PNG 是一张 1x1 的透明 PNG，Imager 默认返回它。

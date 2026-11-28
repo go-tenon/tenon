@@ -11,8 +11,8 @@ import (
 	"golang.org/x/text/encoding/simplifiedchinese"
 	"golang.org/x/text/encoding/unicode"
 
-	"github.com/go-tenon/tenon/document/convert"
-	"github.com/go-tenon/tenon/document/convert/text"
+	"github.com/go-tenon/tenon/v2/document/convert"
+	"github.com/go-tenon/tenon/v2/document/convert/text"
 )
 
 // convertBytes 用 c 转换 data。

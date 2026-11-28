@@ -6,7 +6,7 @@ import (
 	"testing"
 	"testing/fstest"
 
-	"github.com/go-tenon/tenon/database/migrate"
+	"github.com/go-tenon/tenon/v2/database/migrate"
 )
 
 func TestVerify(t *testing.T) {

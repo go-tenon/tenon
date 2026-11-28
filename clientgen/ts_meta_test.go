@@ -11,12 +11,12 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/go-chi/chi/v5"
 
-	"github.com/go-tenon/tenon/clientgen"
-	"github.com/go-tenon/tenon/contract"
-	"github.com/go-tenon/tenon/enum"
-	"github.com/go-tenon/tenon/httpx/rest"
-	"github.com/go-tenon/tenon/identity"
-	"github.com/go-tenon/tenon/page"
+	"github.com/go-tenon/tenon/v2/clientgen"
+	"github.com/go-tenon/tenon/v2/contract"
+	"github.com/go-tenon/tenon/v2/enum"
+	"github.com/go-tenon/tenon/v2/httpx/rest"
+	"github.com/go-tenon/tenon/v2/identity"
+	"github.com/go-tenon/tenon/v2/page"
 )
 
 type noteInput struct {

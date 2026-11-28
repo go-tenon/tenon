@@ -3,7 +3,7 @@
 // generate 生成客户端，check 检查项目约定，agents 更新 AI 编程助手用到的文档和配置，mcp 运行给助手用的 MCP 服务。
 // 它读取项目根目录的 tenon.json（可选，缺省时全部用约定的默认值）。应用把它加入 go.mod 的工具，版本随框架固定：
 //
-//	go get -tool github.com/go-tenon/tenon/cmd/tenon
+//	go get -tool github.com/go-tenon/tenon/v2/cmd/tenon
 //	go tool tenon dev
 //
 // 前端开发者在 package.json 中写 "dev": "go tool tenon dev"，用 bun run dev 开始。
@@ -31,17 +31,17 @@ import (
 	"github.com/spf13/cobra"
 	"golang.org/x/text/language"
 
-	"github.com/go-tenon/tenon/cmd/tenon/internal/agents"
-	"github.com/go-tenon/tenon/cmd/tenon/internal/check"
-	"github.com/go-tenon/tenon/cmd/tenon/internal/deploy"
-	"github.com/go-tenon/tenon/cmd/tenon/internal/dev"
-	"github.com/go-tenon/tenon/cmd/tenon/internal/devmcp"
-	"github.com/go-tenon/tenon/cmd/tenon/internal/project"
-	"github.com/go-tenon/tenon/cmd/tenon/internal/scaffold"
-	"github.com/go-tenon/tenon/frontend"
+	"github.com/go-tenon/tenon/v2/cmd/tenon/internal/agents"
+	"github.com/go-tenon/tenon/v2/cmd/tenon/internal/check"
+	"github.com/go-tenon/tenon/v2/cmd/tenon/internal/deploy"
+	"github.com/go-tenon/tenon/v2/cmd/tenon/internal/dev"
+	"github.com/go-tenon/tenon/v2/cmd/tenon/internal/devmcp"
+	"github.com/go-tenon/tenon/v2/cmd/tenon/internal/project"
+	"github.com/go-tenon/tenon/v2/cmd/tenon/internal/scaffold"
+	"github.com/go-tenon/tenon/v2/frontend"
 )
 
-const framework = "github.com/go-tenon/tenon"
+const framework = "github.com/go-tenon/tenon/v2"
 
 // initCommand 返回 tenon init 命令：生成新项目。
 func initCommand() *cobra.Command {
@@ -69,7 +69,7 @@ func initCommand() *cobra.Command {
 				if err != nil {
 					return err
 				}
-				opts.TenonDir, version = abs, "v0.0.0"
+				opts.TenonDir, version = abs, "v2.0.0"
 			}
 			if slices.Equal(targets, []string{"none"}) {
 				targets = []string{}

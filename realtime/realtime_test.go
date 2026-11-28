@@ -14,14 +14,14 @@ import (
 	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
 	"go.opentelemetry.io/otel/sdk/metric/metricdata"
 
-	"github.com/go-tenon/tenon/broadcast"
-	"github.com/go-tenon/tenon/broadcast/broadcasttest"
-	"github.com/go-tenon/tenon/broadcast/natsbroadcast"
-	"github.com/go-tenon/tenon/errorx"
-	"github.com/go-tenon/tenon/httpx"
-	"github.com/go-tenon/tenon/identity"
-	"github.com/go-tenon/tenon/internal/natstest"
-	"github.com/go-tenon/tenon/realtime"
+	"github.com/go-tenon/tenon/v2/broadcast"
+	"github.com/go-tenon/tenon/v2/broadcast/broadcasttest"
+	"github.com/go-tenon/tenon/v2/broadcast/natsbroadcast"
+	"github.com/go-tenon/tenon/v2/errorx"
+	"github.com/go-tenon/tenon/v2/httpx"
+	"github.com/go-tenon/tenon/v2/identity"
+	"github.com/go-tenon/tenon/v2/internal/natstest"
+	"github.com/go-tenon/tenon/v2/realtime"
 )
 
 var (

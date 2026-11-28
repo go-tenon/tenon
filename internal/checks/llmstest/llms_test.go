@@ -5,7 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/go-tenon/tenon/internal/llmstxt"
+	"github.com/go-tenon/tenon/v2/internal/llmstxt"
 )
 
 // TestUpToDate 检查仓库根目录的 llms.txt 与 docs/README.md 生成的结果一致，docs 中每一页都列在目录中。

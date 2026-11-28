@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/go-tenon/tenon/lock"
+	"github.com/go-tenon/tenon/v2/lock"
 )
 
 func TestContract(t *testing.T) {

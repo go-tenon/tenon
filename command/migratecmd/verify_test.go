@@ -7,8 +7,8 @@ import (
 	"testing"
 	"testing/fstest"
 
-	"github.com/go-tenon/tenon/command"
-	"github.com/go-tenon/tenon/command/migratecmd"
+	"github.com/go-tenon/tenon/v2/command"
+	"github.com/go-tenon/tenon/v2/command/migratecmd"
 )
 
 func TestVerifyWithoutConfigurationOrDatabase(t *testing.T) {

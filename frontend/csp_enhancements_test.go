@@ -4,8 +4,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/go-tenon/tenon/frontend"
-	"github.com/go-tenon/tenon/telemetry"
+	"github.com/go-tenon/tenon/v2/frontend"
+	"github.com/go-tenon/tenon/v2/telemetry"
 )
 
 func TestCSPAddTelemetry(t *testing.T) {

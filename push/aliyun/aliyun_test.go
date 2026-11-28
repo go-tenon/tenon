@@ -12,9 +12,9 @@ import (
 	"github.com/cockroachdb/errors"
 	"github.com/google/uuid"
 
-	"github.com/go-tenon/tenon/outbound/outboundtest"
-	"github.com/go-tenon/tenon/push"
-	"github.com/go-tenon/tenon/queue"
+	"github.com/go-tenon/tenon/v2/outbound/outboundtest"
+	"github.com/go-tenon/tenon/v2/push"
+	"github.com/go-tenon/tenon/v2/queue"
 )
 
 const api = "POST https://cloudpush.aliyuncs.com/"

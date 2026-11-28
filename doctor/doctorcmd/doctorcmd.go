@@ -7,8 +7,8 @@ import (
 	"github.com/cockroachdb/errors"
 	"github.com/spf13/cobra"
 
-	"github.com/go-tenon/tenon/command"
-	"github.com/go-tenon/tenon/doctor"
+	"github.com/go-tenon/tenon/v2/command"
+	"github.com/go-tenon/tenon/v2/doctor"
 )
 
 // New 返回 doctor 命令，执行 groups 中的检查：

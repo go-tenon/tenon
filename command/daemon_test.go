@@ -20,8 +20,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/go-tenon/tenon/command"
-	"github.com/go-tenon/tenon/httpx"
+	"github.com/go-tenon/tenon/v2/command"
+	"github.com/go-tenon/tenon/v2/httpx"
 )
 
 // TestMain 在设置了 daemonHelperEnv 时作为被升级的常驻进程运行，见 daemonHelper。

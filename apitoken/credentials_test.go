@@ -6,10 +6,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/go-tenon/tenon/apitoken"
-	"github.com/go-tenon/tenon/database"
-	"github.com/go-tenon/tenon/database/dbtest"
-	"github.com/go-tenon/tenon/identity"
+	"github.com/go-tenon/tenon/v2/apitoken"
+	"github.com/go-tenon/tenon/v2/database"
+	"github.com/go-tenon/tenon/v2/database/dbtest"
+	"github.com/go-tenon/tenon/v2/identity"
 )
 
 // fakeRechecker 记录 apitoken 自动发出的凭据复查事件。

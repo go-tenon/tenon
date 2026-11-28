@@ -9,8 +9,8 @@ import (
 
 	"github.com/cockroachdb/errors"
 
-	"github.com/go-tenon/tenon/cmd/tenon/internal/project"
-	"github.com/go-tenon/tenon/frontend"
+	"github.com/go-tenon/tenon/v2/cmd/tenon/internal/project"
+	"github.com/go-tenon/tenon/v2/frontend"
 )
 
 // ClientWorkspaces 返回种类 kind 的客户端要加入 Bun workspace 的框架前端包，例如 tenon/js/electron。

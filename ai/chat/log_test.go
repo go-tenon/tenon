@@ -10,7 +10,7 @@ import (
 
 	"trpc.group/trpc-go/trpc-agent-go/log"
 
-	"github.com/go-tenon/tenon/ai/chat"
+	"github.com/go-tenon/tenon/v2/ai/chat"
 )
 
 // trpcLog 收集 trpc-agent-go 的日志。SetLogger 改的是进程级全局变量，trpc-agent-go

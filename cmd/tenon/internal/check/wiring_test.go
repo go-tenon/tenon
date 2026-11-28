@@ -4,8 +4,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/go-tenon/tenon/cmd/tenon/internal/check"
-	"github.com/go-tenon/tenon/cmd/tenon/internal/project"
+	"github.com/go-tenon/tenon/v2/cmd/tenon/internal/check"
+	"github.com/go-tenon/tenon/v2/cmd/tenon/internal/project"
 )
 
 // TestCheckWiring 验证框架装配检查能识别常见遗漏与反模式，并支持 wiring-ignore 豁免。
@@ -20,14 +20,14 @@ import (
 	"net"
 	"net/http"
 
-	"github.com/go-tenon/tenon/apitoken"
-	"github.com/go-tenon/tenon/authz"
-	"github.com/go-tenon/tenon/database"
-	"github.com/go-tenon/tenon/httpx"
-	"github.com/go-tenon/tenon/lock/pglock"
-	"github.com/go-tenon/tenon/queue"
-	"github.com/go-tenon/tenon/ratelimit/pglimit"
-	"github.com/go-tenon/tenon/schedule"
+	"github.com/go-tenon/tenon/v2/apitoken"
+	"github.com/go-tenon/tenon/v2/authz"
+	"github.com/go-tenon/tenon/v2/database"
+	"github.com/go-tenon/tenon/v2/httpx"
+	"github.com/go-tenon/tenon/v2/lock/pglock"
+	"github.com/go-tenon/tenon/v2/queue"
+	"github.com/go-tenon/tenon/v2/ratelimit/pglimit"
+	"github.com/go-tenon/tenon/v2/schedule"
 )
 
 func run(ctx context.Context, cfg httpx.Config, ln net.Listener, h http.Handler, db *database.DB, sched *schedule.Scheduler) {
@@ -95,12 +95,12 @@ import (
 	"net"
 	"net/http"
 
-	"github.com/go-tenon/tenon/command"
-	"github.com/go-tenon/tenon/command/httpcmd"
-	"github.com/go-tenon/tenon/database"
-	"github.com/go-tenon/tenon/httpx"
-	"github.com/go-tenon/tenon/ratelimit/pglimit"
-	"github.com/go-tenon/tenon/schedule"
+	"github.com/go-tenon/tenon/v2/command"
+	"github.com/go-tenon/tenon/v2/command/httpcmd"
+	"github.com/go-tenon/tenon/v2/database"
+	"github.com/go-tenon/tenon/v2/httpx"
+	"github.com/go-tenon/tenon/v2/ratelimit/pglimit"
+	"github.com/go-tenon/tenon/v2/schedule"
 )
 
 func run(ctx context.Context, d *command.Daemon, cfg httpx.Config, ln net.Listener, h http.Handler, db *database.DB, sched *schedule.Scheduler, roles interface{ WithDB(any) any }) {

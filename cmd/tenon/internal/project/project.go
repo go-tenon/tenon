@@ -18,7 +18,7 @@ import (
 
 	"golang.org/x/text/language"
 
-	"github.com/go-tenon/tenon/config"
+	"github.com/go-tenon/tenon/v2/config"
 )
 
 // File 是项目配置文件的名字。
@@ -166,7 +166,7 @@ func (c *Config) CheckExempt() []string {
 }
 
 // Framework 是框架的模块路径。
-const Framework = "github.com/go-tenon/tenon"
+const Framework = "github.com/go-tenon/tenon/v2"
 
 // FrameworkDir 返回项目 dir 使用的框架源码目录：通常在模块缓存中，replace 到本地时是本地的目录。
 func FrameworkDir(dir string) (string, error) {

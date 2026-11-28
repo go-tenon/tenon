@@ -8,8 +8,8 @@ import (
 	"github.com/cockroachdb/errors"
 	"github.com/spf13/cobra"
 
-	"github.com/go-tenon/tenon/command"
-	"github.com/go-tenon/tenon/database/migrate"
+	"github.com/go-tenon/tenon/v2/command"
+	"github.com/go-tenon/tenon/v2/database/migrate"
 )
 
 // Verify 创建按需注册的 verify 子命令，检查 --dir 中已发布的框架迁移是否与 sources（功能包的 Migrations()）一致：

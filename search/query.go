@@ -10,7 +10,7 @@ import (
 	"github.com/cockroachdb/errors"
 	"github.com/uptrace/bun"
 
-	"github.com/go-tenon/tenon/page"
+	"github.com/go-tenon/tenon/v2/page"
 )
 
 // DefaultPerPage 是 Query.Page.PerPage 不大于 0 时每页的条数。

@@ -8,7 +8,7 @@ import (
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
 
-	"github.com/go-tenon/tenon/cleanup"
+	"github.com/go-tenon/tenon/v2/cleanup"
 )
 
 // Bind 返回 declare 声明的命令，它们的依赖推迟到执行时才装配。

@@ -13,8 +13,8 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/spf13/cobra"
 
-	"github.com/go-tenon/tenon/command"
-	"github.com/go-tenon/tenon/httpx/rest"
+	"github.com/go-tenon/tenon/v2/command"
+	"github.com/go-tenon/tenon/v2/httpx/rest"
 )
 
 // clientDirName 是 TypeScript 客户端的目录名：小写字母开头，由小写字母、数字和连字符组成。

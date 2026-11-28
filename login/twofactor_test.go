@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/go-tenon/tenon/identity"
-	"github.com/go-tenon/tenon/login"
+	"github.com/go-tenon/tenon/v2/identity"
+	"github.com/go-tenon/tenon/v2/login"
 )
 
 // RFC 6238 附录 B 中 SHA1 的测试向量，取后 6 位。

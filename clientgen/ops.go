@@ -14,7 +14,7 @@ import (
 	"github.com/cockroachdb/errors"
 	"github.com/danielgtaylor/huma/v2"
 
-	"github.com/go-tenon/tenon/httpx/rest"
+	"github.com/go-tenon/tenon/v2/httpx/rest"
 )
 
 // skip 表示端点的形式第一版不生成，原因写入 Result.Skipped。

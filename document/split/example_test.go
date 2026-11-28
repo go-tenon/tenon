@@ -3,7 +3,7 @@ package split_test
 import (
 	"fmt"
 
-	"github.com/go-tenon/tenon/document/split"
+	"github.com/go-tenon/tenon/v2/document/split"
 )
 
 func Example() {

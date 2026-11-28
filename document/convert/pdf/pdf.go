@@ -31,9 +31,9 @@ import (
 	"github.com/tetratelabs/wazero/api"
 	"github.com/tetratelabs/wazero/experimental"
 
-	"github.com/go-tenon/tenon/document/convert"
-	"github.com/go-tenon/tenon/document/internal/mdwrite"
-	"github.com/go-tenon/tenon/document/internal/source"
+	"github.com/go-tenon/tenon/v2/document/convert"
+	"github.com/go-tenon/tenon/v2/document/internal/mdwrite"
+	"github.com/go-tenon/tenon/v2/document/internal/source"
 )
 
 // 标题识别：标题行的字号至少是正文的 headingScale 倍，并且最多 headingMaxRunes 个字符；

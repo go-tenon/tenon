@@ -7,7 +7,7 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
-	"github.com/go-tenon/tenon/enum"
+	"github.com/go-tenon/tenon/v2/enum"
 )
 
 // refPrefixes 是框架中 registry 的引用前缀：OpenAPI 和 AsyncAPI 文档的 components.schemas，以及 NewSchema 的 $defs。

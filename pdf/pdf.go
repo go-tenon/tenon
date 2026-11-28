@@ -12,7 +12,7 @@ import (
 	"context"
 	"io/fs"
 
-	"github.com/go-tenon/tenon/errorx"
+	"github.com/go-tenon/tenon/v2/errorx"
 )
 
 // Document 是一份 PDF：一个 HTML 页面和它引用的文件。

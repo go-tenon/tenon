@@ -9,7 +9,7 @@ import (
 	"github.com/aws/smithy-go"
 	"github.com/cockroachdb/errors"
 
-	"github.com/go-tenon/tenon/doctor"
+	"github.com/go-tenon/tenon/v2/doctor"
 )
 
 // verdict 执行返回 err 的检查，给出结果：passed、warning、failed、skipped；没有修改方法的失败（检查没能完成）为 error。

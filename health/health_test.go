@@ -9,8 +9,8 @@ import (
 
 	"github.com/cockroachdb/errors"
 
-	"github.com/go-tenon/tenon/health"
-	"github.com/go-tenon/tenon/logging/logtest"
+	"github.com/go-tenon/tenon/v2/health"
+	"github.com/go-tenon/tenon/v2/logging/logtest"
 )
 
 func results(r health.Report) map[string]bool {

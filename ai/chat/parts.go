@@ -5,7 +5,7 @@ import (
 
 	"trpc.group/trpc-go/trpc-agent-go/model"
 
-	"github.com/go-tenon/tenon/ai"
+	"github.com/go-tenon/tenon/v2/ai"
 )
 
 // 本文件在 ai.Media 和 trpc-agent-go 的消息片段之间转换。useChat 的文件片段、对话历史和附件都经过这里。

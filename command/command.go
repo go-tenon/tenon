@@ -14,9 +14,9 @@ import (
 	goi18n "github.com/nicksnyder/go-i18n/v2/i18n"
 	"github.com/spf13/cobra"
 
-	"github.com/go-tenon/tenon/config"
-	"github.com/go-tenon/tenon/errorx"
-	"github.com/go-tenon/tenon/i18n"
+	"github.com/go-tenon/tenon/v2/config"
+	"github.com/go-tenon/tenon/v2/errorx"
+	"github.com/go-tenon/tenon/v2/i18n"
 )
 
 const (

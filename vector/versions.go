@@ -7,7 +7,7 @@ import (
 
 	"github.com/cockroachdb/errors"
 
-	"github.com/go-tenon/tenon/internal/indexversion"
+	"github.com/go-tenon/tenon/v2/internal/indexversion"
 )
 
 // indexes 是 vector 的索引版本表，版本的规则见 indexversion。每个版本是一个 collection <prefix><name>_v<版本>。

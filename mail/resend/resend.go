@@ -8,7 +8,7 @@ import (
 	"github.com/cockroachdb/errors"
 	resendsdk "github.com/resend/resend-go/v3"
 
-	"github.com/go-tenon/tenon/mail"
+	"github.com/go-tenon/tenon/v2/mail"
 )
 
 // Config 是 Resend 发送配置。

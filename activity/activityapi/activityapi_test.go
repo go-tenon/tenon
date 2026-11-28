@@ -4,12 +4,12 @@ import (
 	"context"
 	"testing"
 
-	"github.com/go-tenon/tenon/activity"
-	"github.com/go-tenon/tenon/activity/activityapi"
-	"github.com/go-tenon/tenon/database/dbtest"
-	"github.com/go-tenon/tenon/i18n"
-	"github.com/go-tenon/tenon/identity"
-	"github.com/go-tenon/tenon/page"
+	"github.com/go-tenon/tenon/v2/activity"
+	"github.com/go-tenon/tenon/v2/activity/activityapi"
+	"github.com/go-tenon/tenon/v2/database/dbtest"
+	"github.com/go-tenon/tenon/v2/i18n"
+	"github.com/go-tenon/tenon/v2/identity"
+	"github.com/go-tenon/tenon/v2/page"
 )
 
 func TestActivityAPIListAndResolvers(t *testing.T) {

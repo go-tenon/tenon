@@ -11,7 +11,7 @@ import (
 
 	"github.com/cockroachdb/errors"
 
-	"github.com/go-tenon/tenon/cmd/tenon/internal/project"
+	"github.com/go-tenon/tenon/v2/cmd/tenon/internal/project"
 )
 
 // JSDir 是项目中框架前端包的目录：SyncJS 把框架 js 中的每个包同步到这里，例如 tenon/js/client 是

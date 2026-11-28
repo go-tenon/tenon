@@ -14,10 +14,10 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/go-chi/chi/v5"
 
-	"github.com/go-tenon/tenon/contract"
-	"github.com/go-tenon/tenon/httpx"
-	"github.com/go-tenon/tenon/identity"
-	"github.com/go-tenon/tenon/logging"
+	"github.com/go-tenon/tenon/v2/contract"
+	"github.com/go-tenon/tenon/v2/httpx"
+	"github.com/go-tenon/tenon/v2/identity"
+	"github.com/go-tenon/tenon/v2/logging"
 )
 
 // API 包装 huma.API，携带实例级策略。

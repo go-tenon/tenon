@@ -9,10 +9,10 @@ import (
 
 	"golang.org/x/text/encoding"
 
-	"github.com/go-tenon/tenon/document/convert"
-	"github.com/go-tenon/tenon/document/internal/mdwrite"
-	"github.com/go-tenon/tenon/document/internal/source"
-	"github.com/go-tenon/tenon/document/internal/textdecode"
+	"github.com/go-tenon/tenon/v2/document/convert"
+	"github.com/go-tenon/tenon/v2/document/internal/mdwrite"
+	"github.com/go-tenon/tenon/v2/document/internal/source"
+	"github.com/go-tenon/tenon/v2/document/internal/textdecode"
 )
 
 // Options 配置文本转换器，零值即默认配置。

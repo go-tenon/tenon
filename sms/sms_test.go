@@ -5,8 +5,8 @@ import (
 
 	"github.com/cockroachdb/errors"
 
-	"github.com/go-tenon/tenon/errorx"
-	"github.com/go-tenon/tenon/sms"
+	"github.com/go-tenon/tenon/v2/errorx"
+	"github.com/go-tenon/tenon/v2/sms"
 )
 
 func TestValidate(t *testing.T) {

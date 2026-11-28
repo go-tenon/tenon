@@ -875,7 +875,7 @@ function Doc(): ReactNode {
       <h2>安装</h2>
       <p>需要 Go 1.27 和 Bun 1.4。安装好以后，在终端中运行：</p>
       <pre>
-        <code>{"go install github.com/go-tenon/tenon/cmd/tenon@latest\ntenon init blog"}</code>
+        <code>{"go install github.com/go-tenon/tenon/v2/cmd/tenon@latest\ntenon init blog"}</code>
       </pre>
       <h3>检查环境</h3>
       <p>

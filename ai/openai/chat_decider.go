@@ -10,7 +10,7 @@ import (
 
 	"github.com/cockroachdb/errors"
 
-	"github.com/go-tenon/tenon/ai"
+	"github.com/go-tenon/tenon/v2/ai"
 )
 
 // ChatDecider 通过 OpenAI 兼容的 POST {BaseURL}/chat/completions 接口实现 ai.Decider。

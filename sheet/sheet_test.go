@@ -12,9 +12,9 @@ import (
 	"github.com/google/uuid"
 	"golang.org/x/text/encoding/simplifiedchinese"
 
-	"github.com/go-tenon/tenon/errorx"
-	"github.com/go-tenon/tenon/i18n"
-	"github.com/go-tenon/tenon/sheet"
+	"github.com/go-tenon/tenon/v2/errorx"
+	"github.com/go-tenon/tenon/v2/i18n"
+	"github.com/go-tenon/tenon/v2/sheet"
 )
 
 type changes struct {

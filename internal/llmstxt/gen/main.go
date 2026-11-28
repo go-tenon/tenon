@@ -7,7 +7,7 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/go-tenon/tenon/internal/llmstxt"
+	"github.com/go-tenon/tenon/v2/internal/llmstxt"
 )
 
 // main 生成 llms.txt。

@@ -19,7 +19,7 @@ import (
 	"go.opentelemetry.io/otel/metric"
 	"go.opentelemetry.io/otel/metric/noop"
 
-	"github.com/go-tenon/tenon/telemetry"
+	"github.com/go-tenon/tenon/v2/telemetry"
 )
 
 // 构建产物（项目的 apps/dist，go tool tenon build 生成）中的路径。
@@ -138,7 +138,7 @@ func New(apps fs.FS, opts Options) (*Host, error) {
 	if mp == nil {
 		mp = noop.NewMeterProvider()
 	}
-	restarts, err := mp.Meter("github.com/go-tenon/tenon/frontend").Int64Counter("ssr.restarts",
+	restarts, err := mp.Meter("github.com/go-tenon/tenon/v2/frontend").Int64Counter("ssr.restarts",
 		metric.WithDescription("Times an SSR process exited unexpectedly and was restarted."))
 	if err != nil {
 		return nil, errors.Wrap(err, "frontend: create ssr.restarts")

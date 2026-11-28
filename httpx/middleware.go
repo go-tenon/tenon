@@ -18,9 +18,9 @@ import (
 	goi18n "github.com/nicksnyder/go-i18n/v2/i18n"
 	"go.opentelemetry.io/otel/trace"
 
-	"github.com/go-tenon/tenon/acquire"
-	"github.com/go-tenon/tenon/i18n"
-	"github.com/go-tenon/tenon/logging"
+	"github.com/go-tenon/tenon/v2/acquire"
+	"github.com/go-tenon/tenon/v2/i18n"
+	"github.com/go-tenon/tenon/v2/logging"
 )
 
 // Defaults 返回每个应用都应安装的基础中间件，按执行顺序排列：

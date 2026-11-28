@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/go-tenon/tenon/doctor"
-	"github.com/go-tenon/tenon/pdf/gotenberg"
+	"github.com/go-tenon/tenon/v2/doctor"
+	"github.com/go-tenon/tenon/v2/pdf/gotenberg"
 )
 
 func TestDoctor(t *testing.T) {

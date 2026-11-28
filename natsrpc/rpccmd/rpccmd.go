@@ -9,8 +9,8 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/go-tenon/tenon/command"
-	"github.com/go-tenon/tenon/natsrpc"
+	"github.com/go-tenon/tenon/v2/command"
+	"github.com/go-tenon/tenon/v2/natsrpc"
 )
 
 // New 返回 rpc 命令，加入应用的根命令。server 构造登记了全部端点的 Server，通常用零值的配置和依赖调用

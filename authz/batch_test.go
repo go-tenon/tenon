@@ -4,8 +4,8 @@ import (
 	"context"
 	"testing"
 
-	"github.com/go-tenon/tenon/authz"
-	"github.com/go-tenon/tenon/identity"
+	"github.com/go-tenon/tenon/v2/authz"
+	"github.com/go-tenon/tenon/v2/identity"
 )
 
 func TestBatchCountAndRoleNameQueries(t *testing.T) {

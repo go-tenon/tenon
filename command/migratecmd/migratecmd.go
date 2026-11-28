@@ -14,10 +14,10 @@ import (
 	"github.com/spf13/cobra"
 	"github.com/uptrace/bun"
 
-	"github.com/go-tenon/tenon/command"
-	"github.com/go-tenon/tenon/database"
-	"github.com/go-tenon/tenon/database/migrate"
-	"github.com/go-tenon/tenon/doctor"
+	"github.com/go-tenon/tenon/v2/command"
+	"github.com/go-tenon/tenon/v2/database"
+	"github.com/go-tenon/tenon/v2/database/migrate"
+	"github.com/go-tenon/tenon/v2/doctor"
 )
 
 // Option 调整 New 构造的命令。

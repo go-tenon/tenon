@@ -6,7 +6,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"github.com/go-tenon/tenon/mcpx"
+	"github.com/go-tenon/tenon/v2/mcpx"
 )
 
 func TestResource(t *testing.T) {

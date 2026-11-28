@@ -14,7 +14,7 @@ import (
 	"github.com/cockroachdb/errors"
 	"github.com/uptrace/bun"
 
-	"github.com/go-tenon/tenon/lock"
+	"github.com/go-tenon/tenon/v2/lock"
 )
 
 var _ lock.Store = (*Store)(nil)

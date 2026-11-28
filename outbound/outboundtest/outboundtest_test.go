@@ -11,8 +11,8 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/go-tenon/tenon/outbound"
-	"github.com/go-tenon/tenon/outbound/outboundtest"
+	"github.com/go-tenon/tenon/v2/outbound"
+	"github.com/go-tenon/tenon/v2/outbound/outboundtest"
 )
 
 func get(t *testing.T, c *http.Client, u string) (int, string) {

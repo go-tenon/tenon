@@ -10,8 +10,8 @@ import (
 
 	"github.com/centrifugal/centrifuge"
 
-	"github.com/go-tenon/tenon/identity"
-	"github.com/go-tenon/tenon/logging"
+	"github.com/go-tenon/tenon/v2/identity"
+	"github.com/go-tenon/tenon/v2/logging"
 )
 
 // recheckConcurrency 是单节点并发复查连接凭据的上限，防止租户级撤销或大批重连同时冲击认证后端。

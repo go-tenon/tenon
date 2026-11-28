@@ -14,8 +14,8 @@ import (
 	"github.com/spf13/cobra"
 	"github.com/uptrace/bun"
 
-	"github.com/go-tenon/tenon/command"
-	"github.com/go-tenon/tenon/queue"
+	"github.com/go-tenon/tenon/v2/command"
+	"github.com/go-tenon/tenon/v2/queue"
 )
 
 // errorWidth 是 queue failed 显示的错误信息的最大长度（字符）。

@@ -7,7 +7,7 @@ import (
 	"github.com/cockroachdb/errors"
 	"github.com/google/uuid"
 
-	"github.com/go-tenon/tenon/database"
+	"github.com/go-tenon/tenon/v2/database"
 )
 
 // purposeExternal 是尚未绑定的第三方账号在 auth_challenges 中的用途，见 External。

@@ -13,8 +13,8 @@ import (
 	"testing/synctest"
 	"time"
 
-	"github.com/go-tenon/tenon/outbound"
-	"github.com/go-tenon/tenon/outbound/outboundtest"
+	"github.com/go-tenon/tenon/v2/outbound"
+	"github.com/go-tenon/tenon/v2/outbound/outboundtest"
 )
 
 // retrying 返回经过 Retry 的 fake 客户端。

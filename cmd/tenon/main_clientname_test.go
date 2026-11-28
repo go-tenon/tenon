@@ -3,8 +3,8 @@ package main
 import (
 	"testing"
 
-	"github.com/go-tenon/tenon/clientgen"
-	"github.com/go-tenon/tenon/cmd/tenon/internal/project"
+	"github.com/go-tenon/tenon/v2/clientgen"
+	"github.com/go-tenon/tenon/v2/cmd/tenon/internal/project"
 )
 
 // TestClientNameMatchesClientgen 检查 add frontend 找客户端用的目录名与 tenon generate 生成客户端的目录名相同。

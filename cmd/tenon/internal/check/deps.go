@@ -12,8 +12,8 @@ import (
 	"github.com/cockroachdb/errors"
 	"golang.org/x/mod/semver"
 
-	"github.com/go-tenon/tenon/cmd/tenon/internal/dev"
-	"github.com/go-tenon/tenon/cmd/tenon/internal/project"
+	"github.com/go-tenon/tenon/v2/cmd/tenon/internal/dev"
+	"github.com/go-tenon/tenon/v2/cmd/tenon/internal/project"
 )
 
 // pkgManifest 是 package.json 中与依赖检查相关的字段。

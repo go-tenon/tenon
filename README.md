@@ -317,7 +317,7 @@ flowchart LR
 需要 Go 1.27.4 或更高版本，以及 [Bun](https://bun.sh)。生成一个新项目（`todo` 是项目的目录名）：
 
 ```bash
-go run github.com/go-tenon/tenon/cmd/tenon@latest init todo
+go run github.com/go-tenon/tenon/v2/cmd/tenon@latest init todo
 cd todo
 bun run dev
 ```
@@ -327,7 +327,7 @@ bun run dev
 只想在已有的项目中使用框架的包：
 
 ```bash
-go get github.com/go-tenon/tenon@latest
+go get github.com/go-tenon/tenon/v2@latest
 ```
 
 ## 给 AI 编程助手

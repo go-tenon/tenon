@@ -8,10 +8,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/go-tenon/tenon/database"
-	"github.com/go-tenon/tenon/httpx"
-	"github.com/go-tenon/tenon/logging"
-	"github.com/go-tenon/tenon/ratelimit"
+	"github.com/go-tenon/tenon/v2/database"
+	"github.com/go-tenon/tenon/v2/httpx"
+	"github.com/go-tenon/tenon/v2/logging"
+	"github.com/go-tenon/tenon/v2/ratelimit"
 )
 
 type frameworkConfig struct {

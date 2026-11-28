@@ -8,7 +8,7 @@ import (
 
 	"github.com/cockroachdb/errors"
 
-	"github.com/go-tenon/tenon/identity"
+	"github.com/go-tenon/tenon/v2/identity"
 )
 
 // Credentials 通知所有实例上的长连接立即重新校验凭据，实现 identity.CredentialWatcher。

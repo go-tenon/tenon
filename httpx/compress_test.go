@@ -14,7 +14,7 @@ import (
 	"github.com/klauspost/compress/gzip"
 	"github.com/klauspost/compress/zstd"
 
-	"github.com/go-tenon/tenon/httpx"
+	"github.com/go-tenon/tenon/v2/httpx"
 )
 
 var bigJSON = `{"items":[` + strings.Repeat(`{"title":"hello world"},`, 200) + `{}]}`

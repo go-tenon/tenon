@@ -7,7 +7,7 @@ import (
 	"testing"
 	"unsafe"
 
-	"github.com/go-tenon/tenon/document/convert"
+	"github.com/go-tenon/tenon/v2/document/convert"
 )
 
 func TestTableSizeMatchesRendering(t *testing.T) {

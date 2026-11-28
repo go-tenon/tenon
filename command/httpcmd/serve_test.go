@@ -5,10 +5,10 @@ import (
 	"net/http"
 	"testing"
 
-	"github.com/go-tenon/tenon/command"
-	"github.com/go-tenon/tenon/command/httpcmd"
-	"github.com/go-tenon/tenon/config"
-	"github.com/go-tenon/tenon/httpx"
+	"github.com/go-tenon/tenon/v2/command"
+	"github.com/go-tenon/tenon/v2/command/httpcmd"
+	"github.com/go-tenon/tenon/v2/config"
+	"github.com/go-tenon/tenon/v2/httpx"
 )
 
 func TestServeOptionsAndServe(t *testing.T) {

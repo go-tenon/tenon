@@ -18,8 +18,8 @@ import (
 	"github.com/nats-io/nats.go"
 	"github.com/nats-io/nats.go/jetstream"
 
-	"github.com/go-tenon/tenon/natsx"
-	"github.com/go-tenon/tenon/queue"
+	"github.com/go-tenon/tenon/v2/natsx"
+	"github.com/go-tenon/tenon/v2/queue"
 )
 
 // EnvURL 是测试 NATS 的地址所在的环境变量，例如 nats://127.0.0.1:4222。服务器需要开启 JetStream。

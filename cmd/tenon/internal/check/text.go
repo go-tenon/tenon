@@ -9,7 +9,7 @@ import (
 
 	"github.com/cockroachdb/errors"
 
-	"github.com/go-tenon/tenon/cmd/tenon/internal/project"
+	"github.com/go-tenon/tenon/v2/cmd/tenon/internal/project"
 )
 
 // IgnoreText 写在一行的注释中时，CheckText 不检查这一行，例如 console.warn 中给开发者看的中文。

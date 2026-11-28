@@ -12,8 +12,8 @@ import (
 	"github.com/cockroachdb/errors"
 	"github.com/google/uuid"
 
-	"github.com/go-tenon/tenon/ai"
-	"github.com/go-tenon/tenon/filesystem"
+	"github.com/go-tenon/tenon/v2/ai"
+	"github.com/go-tenon/tenon/v2/filesystem"
 )
 
 // MaxFileSize 是 FilePart 引用的文件的最大字节数，更大的文件不计算向量，文档同步失败。

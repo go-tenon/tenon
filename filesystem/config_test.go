@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/go-tenon/tenon/config"
-	"github.com/go-tenon/tenon/filesystem"
+	"github.com/go-tenon/tenon/v2/config"
+	"github.com/go-tenon/tenon/v2/filesystem"
 )
 
 func TestByteSize(t *testing.T) {

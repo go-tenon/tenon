@@ -4,7 +4,7 @@ package mdwrite
 import (
 	"strings"
 
-	"github.com/go-tenon/tenon/document/convert"
+	"github.com/go-tenon/tenon/v2/document/convert"
 )
 
 // Writer 累积 Markdown。超出输出上限后保留错误，忽略之后的写入。

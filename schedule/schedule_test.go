@@ -11,8 +11,8 @@ import (
 
 	"github.com/cockroachdb/errors"
 
-	"github.com/go-tenon/tenon/schedule"
-	"github.com/go-tenon/tenon/schedule/scheduletest"
+	"github.com/go-tenon/tenon/v2/schedule"
+	"github.com/go-tenon/tenon/v2/schedule/scheduletest"
 )
 
 func newScheduler() *schedule.Scheduler {

@@ -8,8 +8,8 @@ import (
 
 	"github.com/redis/go-redis/v9"
 
-	"github.com/go-tenon/tenon/cache"
-	"github.com/go-tenon/tenon/doctor"
+	"github.com/go-tenon/tenon/v2/cache"
+	"github.com/go-tenon/tenon/v2/doctor"
 )
 
 func TestDoctor(t *testing.T) {

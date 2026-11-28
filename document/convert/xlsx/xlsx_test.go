@@ -13,9 +13,9 @@ import (
 
 	"github.com/xuri/excelize/v2"
 
-	"github.com/go-tenon/tenon/document/convert"
-	"github.com/go-tenon/tenon/document/convert/xlsx"
-	"github.com/go-tenon/tenon/document/internal/ooxmltest"
+	"github.com/go-tenon/tenon/v2/document/convert"
+	"github.com/go-tenon/tenon/v2/document/convert/xlsx"
+	"github.com/go-tenon/tenon/v2/document/internal/ooxmltest"
 )
 
 // workbook 构造一个工作簿：一个数据表、一个空表和一个隐藏表。

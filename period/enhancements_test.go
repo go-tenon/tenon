@@ -4,7 +4,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/go-tenon/tenon/period"
+	"github.com/go-tenon/tenon/v2/period"
 )
 
 func TestBucketExprAndFillSeriesMap(t *testing.T) {

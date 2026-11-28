@@ -9,8 +9,8 @@ import (
 	"github.com/cockroachdb/errors"
 	gomail "github.com/wneessen/go-mail"
 
-	"github.com/go-tenon/tenon/mail"
-	"github.com/go-tenon/tenon/mail/internal/mimemsg"
+	"github.com/go-tenon/tenon/v2/mail"
+	"github.com/go-tenon/tenon/v2/mail/internal/mimemsg"
 )
 
 // TLS 取值。

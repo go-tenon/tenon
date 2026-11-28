@@ -21,9 +21,9 @@ import (
 
 	"github.com/cockroachdb/errors"
 
-	"github.com/go-tenon/tenon/cmd/tenon/internal/agents"
-	"github.com/go-tenon/tenon/cmd/tenon/internal/project"
-	"github.com/go-tenon/tenon/frontend"
+	"github.com/go-tenon/tenon/v2/cmd/tenon/internal/agents"
+	"github.com/go-tenon/tenon/v2/cmd/tenon/internal/project"
+	"github.com/go-tenon/tenon/v2/frontend"
 )
 
 // DevConfig 是 tenon dev 写给应用的配置：各前端开发服务器的地址（dev_servers），追加在 serve 的 --config 之后。

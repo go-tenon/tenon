@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/go-tenon/tenon/cmd/tenon/internal/agents"
-	"github.com/go-tenon/tenon/cmd/tenon/internal/project"
+	"github.com/go-tenon/tenon/v2/cmd/tenon/internal/agents"
+	"github.com/go-tenon/tenon/v2/cmd/tenon/internal/project"
 )
 
 // sample 返回一个有 SSR 前端和 Electron 客户端的项目。

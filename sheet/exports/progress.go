@@ -6,12 +6,12 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/google/uuid"
 
-	"github.com/go-tenon/tenon/broadcast"
-	"github.com/go-tenon/tenon/database"
-	"github.com/go-tenon/tenon/httpx"
-	"github.com/go-tenon/tenon/httpx/rest"
-	"github.com/go-tenon/tenon/identity"
-	"github.com/go-tenon/tenon/operation"
+	"github.com/go-tenon/tenon/v2/broadcast"
+	"github.com/go-tenon/tenon/v2/database"
+	"github.com/go-tenon/tenon/v2/httpx"
+	"github.com/go-tenon/tenon/v2/httpx/rest"
+	"github.com/go-tenon/tenon/v2/identity"
+	"github.com/go-tenon/tenon/v2/operation"
 )
 
 // BroadcastSaved 返回保存进度回调，在每次导出进度事务提交后向 operation.Topic(exp.ID) 广播刷新信号。

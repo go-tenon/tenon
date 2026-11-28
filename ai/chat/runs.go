@@ -19,8 +19,8 @@ import (
 	"trpc.group/trpc-go/trpc-agent-go/session/inmemory"
 	"trpc.group/trpc-go/trpc-agent-go/tool"
 
-	"github.com/go-tenon/tenon/errorx"
-	"github.com/go-tenon/tenon/logging"
+	"github.com/go-tenon/tenon/v2/errorx"
+	"github.com/go-tenon/tenon/v2/logging"
 )
 
 var (

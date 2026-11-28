@@ -13,10 +13,10 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/go-tenon/tenon/document/convert"
-	convertpdf "github.com/go-tenon/tenon/document/convert/pdf"
-	"github.com/go-tenon/tenon/pdf"
-	"github.com/go-tenon/tenon/pdf/gotenberg"
+	"github.com/go-tenon/tenon/v2/document/convert"
+	convertpdf "github.com/go-tenon/tenon/v2/document/convert/pdf"
+	"github.com/go-tenon/tenon/v2/pdf"
+	"github.com/go-tenon/tenon/v2/pdf/gotenberg"
 )
 
 func openGotenberg(t *testing.T) *gotenberg.Renderer {

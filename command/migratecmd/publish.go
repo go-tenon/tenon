@@ -6,8 +6,8 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/go-tenon/tenon/command"
-	"github.com/go-tenon/tenon/database/migrate"
+	"github.com/go-tenon/tenon/v2/command"
+	"github.com/go-tenon/tenon/v2/database/migrate"
 )
 
 // Publish 创建按需注册的 publish 子命令，把 sources 中的迁移原样复制到 --dir，例如

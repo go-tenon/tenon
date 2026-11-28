@@ -4,7 +4,7 @@ import (
 	"reflect"
 	"sync"
 
-	"github.com/go-tenon/tenon/contract"
+	"github.com/go-tenon/tenon/v2/contract"
 )
 
 // schemaNames 生成 OpenAPI 中的 schema 名，具名类型按 contract.SchemaName 命名，例如 article.Changes 为 ArticleChanges。

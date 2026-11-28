@@ -9,7 +9,7 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
-	"github.com/go-tenon/tenon/contract"
+	"github.com/go-tenon/tenon/v2/contract"
 )
 
 // Source 与 log/slog.Source 同名。

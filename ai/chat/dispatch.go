@@ -10,8 +10,8 @@ import (
 	"trpc.group/trpc-go/trpc-agent-go/agent"
 	"trpc.group/trpc-go/trpc-agent-go/model"
 
-	"github.com/go-tenon/tenon/broadcast"
-	"github.com/go-tenon/tenon/errorx"
+	"github.com/go-tenon/tenon/v2/broadcast"
+	"github.com/go-tenon/tenon/v2/errorx"
 )
 
 var (

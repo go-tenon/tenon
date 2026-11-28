@@ -9,7 +9,7 @@ import (
 
 	"github.com/cockroachdb/errors"
 
-	"github.com/go-tenon/tenon/config"
+	"github.com/go-tenon/tenon/v2/config"
 )
 
 // loadFiles 在临时目录写入 files，按 order 的顺序加载。

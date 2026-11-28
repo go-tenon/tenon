@@ -12,8 +12,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/go-tenon/tenon/filesystem"
-	"github.com/go-tenon/tenon/filesystem/local"
+	"github.com/go-tenon/tenon/v2/filesystem"
+	"github.com/go-tenon/tenon/v2/filesystem/local"
 )
 
 func openDisk(t *testing.T, publicURL string) (*local.Disk, string) {

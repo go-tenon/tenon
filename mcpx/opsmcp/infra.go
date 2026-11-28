@@ -10,9 +10,9 @@ import (
 	"github.com/nats-io/nats.go/jetstream"
 	"github.com/redis/go-redis/v9"
 
-	"github.com/go-tenon/tenon/errorx"
-	"github.com/go-tenon/tenon/mcpx"
-	"github.com/go-tenon/tenon/queue"
+	"github.com/go-tenon/tenon/v2/errorx"
+	"github.com/go-tenon/tenon/v2/mcpx"
+	"github.com/go-tenon/tenon/v2/queue"
 )
 
 const (

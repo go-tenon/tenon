@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/go-tenon/tenon/httpx"
+	"github.com/go-tenon/tenon/v2/httpx"
 )
 
 func TestDefaultConfigIsValid(t *testing.T) {

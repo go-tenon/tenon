@@ -9,8 +9,8 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/go-tenon/tenon/document/convert"
-	"github.com/go-tenon/tenon/errorx"
+	"github.com/go-tenon/tenon/v2/document/convert"
+	"github.com/go-tenon/tenon/v2/errorx"
 )
 
 func TestParseFormat(t *testing.T) {

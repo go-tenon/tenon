@@ -18,7 +18,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/go-tenon/tenon/cmd/tenon/internal/project"
+	"github.com/go-tenon/tenon/v2/cmd/tenon/internal/project"
 )
 
 //go:embed conventions.md
@@ -51,7 +51,7 @@ const DocsDir = "tenon/docs"
 // Project 是项目的信息：选择安装哪些技能、tenon_app_info 列出的内容，由 Inspect 读出。
 type Project struct {
 	Config *project.Config
-	Tenon  string // 框架的版本，例如 v0.0.1；replace 到本地目录时是“本地目录 <路径>”。
+	Tenon  string // 框架的版本，例如 v2.0.0；replace 到本地目录时是“本地目录 <路径>”。
 }
 
 // Sync 运行一次 tenon agents：同步 DocsDir，为 cfg 中的每个助手安装技能、写 MCP 配置，把做了什么写到 out。依赖（Go 的 gopls、Mantine、TanStack 等）给 AI 的资源由开发者按它们的官方方案
@@ -210,7 +210,7 @@ func Inspect(dir string, cfg *project.Config) (*Project, error) {
 	return &Project{Config: cfg, Tenon: version(fw)}, nil
 }
 
-// version 返回框架目录 fw 对应的版本：模块缓存中的目录名以 @<版本> 结尾，例如 .../tenon@v0.0.1；
+// version 返回框架目录 fw 对应的版本：模块缓存中的目录名以 @<版本> 结尾，例如 .../tenon/v2@v2.0.0；
 // replace 到本地目录时是“本地目录 <fw>”。
 func version(fw string) string {
 	if _, v, ok := strings.Cut(filepath.Base(fw), "@"); ok {

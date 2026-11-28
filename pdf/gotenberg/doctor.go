@@ -12,8 +12,8 @@ import (
 
 	"github.com/cockroachdb/errors"
 
-	"github.com/go-tenon/tenon/doctor"
-	"github.com/go-tenon/tenon/pdf"
+	"github.com/go-tenon/tenon/v2/doctor"
+	"github.com/go-tenon/tenon/v2/pdf"
 )
 
 const docPDF = "docs/libraries/pdf.md"

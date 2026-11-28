@@ -7,9 +7,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/go-tenon/tenon/schedule"
-	"github.com/go-tenon/tenon/schedule/schedulecmd"
-	"github.com/go-tenon/tenon/schedule/scheduletest"
+	"github.com/go-tenon/tenon/v2/schedule"
+	"github.com/go-tenon/tenon/v2/schedule/schedulecmd"
+	"github.com/go-tenon/tenon/v2/schedule/scheduletest"
 )
 
 func TestSchedules(t *testing.T) {

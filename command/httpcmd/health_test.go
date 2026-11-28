@@ -7,9 +7,9 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/go-tenon/tenon/command"
-	"github.com/go-tenon/tenon/command/httpcmd"
-	"github.com/go-tenon/tenon/httpx"
+	"github.com/go-tenon/tenon/v2/command"
+	"github.com/go-tenon/tenon/v2/command/httpcmd"
+	"github.com/go-tenon/tenon/v2/httpx"
 )
 
 // healthConfig 是 health 测试的应用配置。

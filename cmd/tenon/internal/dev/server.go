@@ -13,7 +13,7 @@ import (
 	"time"
 
 	"github.com/cockroachdb/errors"
-	"github.com/go-tenon/tenon/cmd/tenon/internal/project"
+	"github.com/go-tenon/tenon/v2/cmd/tenon/internal/project"
 )
 
 // pollInterval 是检查 Go 源文件变化的间隔。

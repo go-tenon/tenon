@@ -18,8 +18,8 @@ import (
 
 	"github.com/cockroachdb/errors"
 
-	"github.com/go-tenon/tenon/outbound"
-	"github.com/go-tenon/tenon/sms"
+	"github.com/go-tenon/tenon/v2/outbound"
+	"github.com/go-tenon/tenon/v2/sms"
 )
 
 // DefaultEndpoint 是 Config.Endpoint 为空时调用的接口域名。

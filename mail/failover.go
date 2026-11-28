@@ -7,7 +7,7 @@ import (
 
 	"github.com/cockroachdb/errors"
 
-	"github.com/go-tenon/tenon/internal/failover"
+	"github.com/go-tenon/tenon/v2/internal/failover"
 )
 
 // DefaultCooldown 是 FailoverOptions.Cooldown 不大于 0 时，一个发送器失败后被排到最后的时长。

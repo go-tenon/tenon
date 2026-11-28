@@ -10,8 +10,8 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/go-tenon/tenon/cleanup"
-	"github.com/go-tenon/tenon/command"
+	"github.com/go-tenon/tenon/v2/cleanup"
+	"github.com/go-tenon/tenon/v2/command"
 )
 
 // greeter 是测试用的 action：构造函数只保存依赖。

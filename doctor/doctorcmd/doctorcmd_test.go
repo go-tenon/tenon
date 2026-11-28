@@ -7,9 +7,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/go-tenon/tenon/command"
-	"github.com/go-tenon/tenon/doctor"
-	"github.com/go-tenon/tenon/doctor/doctorcmd"
+	"github.com/go-tenon/tenon/v2/command"
+	"github.com/go-tenon/tenon/v2/doctor"
+	"github.com/go-tenon/tenon/v2/doctor/doctorcmd"
 )
 
 func group(results ...error) doctor.Group {

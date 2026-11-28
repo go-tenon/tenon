@@ -17,14 +17,14 @@ import (
 	"github.com/google/uuid"
 	"github.com/uptrace/bun"
 
-	"github.com/go-tenon/tenon/ai"
-	"github.com/go-tenon/tenon/ai/aitest"
-	"github.com/go-tenon/tenon/ai/dashscope"
-	"github.com/go-tenon/tenon/database/dbtest"
-	"github.com/go-tenon/tenon/filesystem"
-	"github.com/go-tenon/tenon/search"
-	"github.com/go-tenon/tenon/vector"
-	"github.com/go-tenon/tenon/vector/vectortest"
+	"github.com/go-tenon/tenon/v2/ai"
+	"github.com/go-tenon/tenon/v2/ai/aitest"
+	"github.com/go-tenon/tenon/v2/ai/dashscope"
+	"github.com/go-tenon/tenon/v2/database/dbtest"
+	"github.com/go-tenon/tenon/v2/filesystem"
+	"github.com/go-tenon/tenon/v2/search"
+	"github.com/go-tenon/tenon/v2/vector"
+	"github.com/go-tenon/tenon/v2/vector/vectortest"
 )
 
 // productDoc 是商品的一个文档：标题一个，每张图片一个。

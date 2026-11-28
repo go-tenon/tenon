@@ -6,9 +6,9 @@ import (
 
 	"github.com/cockroachdb/errors"
 
-	"github.com/go-tenon/tenon/outbound/outboundtest"
-	"github.com/go-tenon/tenon/sms"
-	"github.com/go-tenon/tenon/sms/aliyun"
+	"github.com/go-tenon/tenon/v2/outbound/outboundtest"
+	"github.com/go-tenon/tenon/v2/sms"
+	"github.com/go-tenon/tenon/v2/sms/aliyun"
 )
 
 const api = "POST https://dysmsapi.aliyuncs.com/"

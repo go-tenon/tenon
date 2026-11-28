@@ -16,7 +16,7 @@ import (
 	"github.com/cockroachdb/errors"
 	"github.com/uptrace/bun"
 
-	"github.com/go-tenon/tenon/database"
+	"github.com/go-tenon/tenon/v2/database"
 )
 
 // RegisterPath 是动态客户端注册的端点，Options.DynamicRegistration 为 true 时注册。

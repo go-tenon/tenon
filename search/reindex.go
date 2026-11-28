@@ -6,10 +6,10 @@ import (
 	"github.com/google/uuid"
 	"github.com/uptrace/bun"
 
-	"github.com/go-tenon/tenon/errorx"
-	"github.com/go-tenon/tenon/identity"
-	"github.com/go-tenon/tenon/internal/indexversion"
-	"github.com/go-tenon/tenon/operation"
+	"github.com/go-tenon/tenon/v2/errorx"
+	"github.com/go-tenon/tenon/v2/identity"
+	"github.com/go-tenon/tenon/v2/internal/indexversion"
+	"github.com/go-tenon/tenon/v2/operation"
 )
 
 // errSuperseded 表示重建已被之后发起的重建取代，操作变为 failed，Error 是 search.reindex_superseded。

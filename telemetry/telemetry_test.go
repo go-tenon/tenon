@@ -19,9 +19,9 @@ import (
 	resourcepb "go.opentelemetry.io/proto/otlp/resource/v1"
 	"google.golang.org/protobuf/proto"
 
-	"github.com/go-tenon/tenon/config"
-	"github.com/go-tenon/tenon/logging"
-	"github.com/go-tenon/tenon/telemetry"
+	"github.com/go-tenon/tenon/v2/config"
+	"github.com/go-tenon/tenon/v2/logging"
+	"github.com/go-tenon/tenon/v2/telemetry"
 )
 
 // receiver 是记录每个路径收到的请求体和认证头的 OTLP/HTTP 接收端。

@@ -17,7 +17,7 @@ import (
 
 	"github.com/cockroachdb/errors"
 
-	"github.com/go-tenon/tenon/pdf"
+	"github.com/go-tenon/tenon/v2/pdf"
 )
 
 // Config 是 Gotenberg 的连接配置。

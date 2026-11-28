@@ -11,7 +11,7 @@ import (
 
 	"github.com/redis/go-redis/v9"
 
-	"github.com/go-tenon/tenon/database/dbtest"
+	"github.com/go-tenon/tenon/v2/database/dbtest"
 )
 
 func TestDBRoleAuditReadOnly(t *testing.T) {

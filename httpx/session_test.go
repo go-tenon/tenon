@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/go-tenon/tenon/httpx"
+	"github.com/go-tenon/tenon/v2/httpx"
 )
 
 // 会话 cookie 的属性：HttpOnly、Secure、SameSite=Lax、Path=/，__Host- 前缀的要求全部满足。

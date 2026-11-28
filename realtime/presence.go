@@ -10,7 +10,7 @@ import (
 	"github.com/centrifugal/centrifuge"
 	"github.com/cockroachdb/errors"
 
-	"github.com/go-tenon/tenon/identity"
+	"github.com/go-tenon/tenon/v2/identity"
 )
 
 // presenceUpdateInterval 是 Centrifuge 客户端续期在线记录的间隔，显式传给 centrifuge.Config。

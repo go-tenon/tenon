@@ -17,13 +17,13 @@ import (
 	"github.com/fxamacker/cbor/v2"
 	"github.com/uptrace/bun"
 
-	"github.com/go-tenon/tenon/crypt"
-	"github.com/go-tenon/tenon/database/dbtest"
-	"github.com/go-tenon/tenon/hashing"
-	"github.com/go-tenon/tenon/identity"
-	"github.com/go-tenon/tenon/login"
-	"github.com/go-tenon/tenon/login/passkey"
-	"github.com/go-tenon/tenon/ratelimit"
+	"github.com/go-tenon/tenon/v2/crypt"
+	"github.com/go-tenon/tenon/v2/database/dbtest"
+	"github.com/go-tenon/tenon/v2/hashing"
+	"github.com/go-tenon/tenon/v2/identity"
+	"github.com/go-tenon/tenon/v2/login"
+	"github.com/go-tenon/tenon/v2/login/passkey"
+	"github.com/go-tenon/tenon/v2/ratelimit"
 )
 
 const (

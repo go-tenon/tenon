@@ -7,9 +7,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/go-tenon/tenon/internal/natstest"
-	"github.com/go-tenon/tenon/logging/logtest"
-	"github.com/go-tenon/tenon/natsx"
+	"github.com/go-tenon/tenon/v2/internal/natstest"
+	"github.com/go-tenon/tenon/v2/logging/logtest"
+	"github.com/go-tenon/tenon/v2/natsx"
 )
 
 func TestConnect(t *testing.T) {

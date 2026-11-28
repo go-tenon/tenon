@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/go-tenon/tenon/cmd/tenon/internal/check"
-	"github.com/go-tenon/tenon/cmd/tenon/internal/project"
+	"github.com/go-tenon/tenon/v2/cmd/tenon/internal/check"
+	"github.com/go-tenon/tenon/v2/cmd/tenon/internal/project"
 )
 
 func writeFiles(t *testing.T, root string, files map[string]string) {
@@ -122,7 +122,7 @@ func TestCheckErrors(t *testing.T) {
 	writeFiles(t, root, map[string]string{
 		"internal/article/article.go": `package article
 
-import "github.com/go-tenon/tenon/errorx"
+import "github.com/go-tenon/tenon/v2/errorx"
 
 var (
 	ErrNotFound = errorx.Define(errorx.NotFound, "article.not_found")
@@ -155,7 +155,7 @@ var (
 	writeFiles(t, inlineRoot, map[string]string{
 		"internal/article/article.go": `package article
 
-import "github.com/go-tenon/tenon/errorx"
+import "github.com/go-tenon/tenon/v2/errorx"
 
 var (
 	ErrNotFound = errorx.Define(errorx.NotFound, "article.not_found", "文章不存在")
