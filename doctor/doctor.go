@@ -215,9 +215,7 @@ func Require(ctx context.Context, groups ...Group) error {
 
 // RequireWithLogger 执行全部检查并使用指定 logger 记录提示日志；logger 为 nil 时使用带 component=doctor 的 slog.Default()。
 func RequireWithLogger(ctx context.Context, logger *slog.Logger, groups ...Group) error {
-	if logger == nil {
-		logger = logging.Or(nil).With(logging.AttrComponent, "doctor")
-	}
+	logger = logging.Or(logger).With(logging.AttrComponent, "doctor")
 	report := Run(ctx, groups...)
 	for _, res := range report.Results {
 		if res.Status == Warning {

@@ -64,9 +64,10 @@ func (o Offset[T]) Links(onEachSide int) []int {
 }
 
 // CursorParams 是游标分页的查询参数，嵌入到输入类型中使用。
+// query 标签用于 HTTP 的查询参数，json 标签用于 RPC、MCP 这类以 JSON 传入参数的入口。
 type CursorParams struct {
-	Cursor  string `query:"cursor" doc:"Opaque cursor from next_cursor of the previous page. Omit for the first page."`
-	PerPage int    `query:"per_page" default:"20" minimum:"1" maximum:"100" doc:"Items per page."`
+	Cursor  string `query:"cursor" json:"cursor,omitempty" doc:"Opaque cursor from next_cursor of the previous page. Omit for the first page."`
+	PerPage int    `query:"per_page" json:"per_page,omitempty" default:"20" minimum:"1" maximum:"100" doc:"Items per page."`
 }
 
 // Limit 返回 SQL 的 LIMIT，比 PerPage 多取一条用于判断是否还有下一页。

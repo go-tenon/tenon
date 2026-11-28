@@ -14,7 +14,7 @@ const defaultMaxMemoryKeys = 65536
 // Memory 在进程内存中计数，多实例部署时每个实例分别计数。
 //
 // 已回满的 key 与从未出现过的 key 等价，Memory 在调用 Allow 时顺带删除它们，
-// 并在活跃 key 数达到上限时主动淘汰已回满或最早恢复的 key，确保内存有界。
+// 并在活跃 key 数达到上限时主动清理已回满的 key，仍满时随机淘汰一批 key，确保内存有界。
 type Memory struct {
 	gcra
 
@@ -73,7 +73,7 @@ func (m *Memory) sweep(now time.Time) {
 	m.swept = now
 }
 
-// evict 在活跃 key 达到上限时先清理已回满的 key，仍满时淘汰一批最早恢复的 key。
+// evict 在活跃 key 达到上限时先清理已回满的 key，仍满时随机淘汰 10% 的 key。
 func (m *Memory) evict(now time.Time) {
 	for key, tat := range m.tats {
 		if !tat.After(now) {

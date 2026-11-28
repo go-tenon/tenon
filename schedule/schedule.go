@@ -93,7 +93,7 @@ type SchedulerOption func(*Scheduler)
 func WithLogger(logger *slog.Logger) SchedulerOption {
 	return func(s *Scheduler) {
 		if logger != nil {
-			s.logger = logger.With(logging.AttrComponent, "schedule")
+			s.logger = logging.Or(logger).With(logging.AttrComponent, "schedule")
 		}
 	}
 }
@@ -408,30 +408,60 @@ func (t *task) end() {
 	t.mu.Unlock()
 }
 
-// keep 在任务执行期间续期运行租约，租约丢失时以 ErrLockLost 取消任务 ctx；返回的函数停止续期并释放租约。
+// keep 在任务执行期间续期运行租约，租约丢失或在到期前无法恢复续期时以 ErrLockLost 取消任务 ctx；返回的函数停止续期并释放租约。
 func (s *Scheduler) keep(ctx context.Context, cancel context.CancelCauseFunc, name, owner string) func() {
 	stopped := make(chan struct{})
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		ticker := time.NewTicker(runningTTL / 3)
-		defer ticker.Stop()
+		expiresAt := time.Now().Add(runningTTL)
+		interval := runningTTL / 3
+		retryInterval := runningTTL / 10
+		wait := interval
+		var lastErr error
 		for {
+			timer := time.NewTimer(wait)
 			select {
 			case <-stopped:
+				timer.Stop()
 				return
-			case <-ticker.C:
-				ok, err := s.store.Refresh(ctx, name, owner, runningTTL)
-				if err != nil {
-					s.logger.WarnContext(ctx, "refresh scheduled task lease failed", "error", err)
-					continue
-				}
+			case <-ctx.Done():
+				timer.Stop()
+				return
+			case <-timer.C:
+			}
+			rem := time.Until(expiresAt)
+			if rem <= 0 {
+				s.logger.ErrorContext(ctx, "scheduled task lease expired after refresh failures, cancelling task", "task", name, "error", lastErr)
+				cancel(errors.Join(ErrLockLost, lastErr))
+				return
+			}
+			rctx, rcancel := context.WithTimeout(ctx, min(rem, runningTTL/2))
+			ok, err := s.store.Refresh(rctx, name, owner, runningTTL)
+			rcancel()
+			if err == nil {
 				if !ok {
-					s.logger.ErrorContext(ctx, "scheduled task lease lost, cancelling task")
+					s.logger.ErrorContext(ctx, "scheduled task lease lost, cancelling task", "task", name)
 					cancel(ErrLockLost)
 					return
 				}
+				expiresAt = time.Now().Add(runningTTL)
+				wait = interval
+				lastErr = nil
+				continue
 			}
+			if ctx.Err() != nil {
+				return
+			}
+			s.logger.WarnContext(ctx, "refresh scheduled task lease failed", "task", name, "error", err)
+			lastErr = err
+			rem = time.Until(expiresAt)
+			if rem <= 0 {
+				s.logger.ErrorContext(ctx, "scheduled task lease expired after refresh failures, cancelling task", "task", name, "error", lastErr)
+				cancel(errors.Join(ErrLockLost, lastErr))
+				return
+			}
+			wait = min(retryInterval, rem)
 		}
 	}()
 	return func() {

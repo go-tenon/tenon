@@ -103,33 +103,14 @@ func extCompatible(ext, actual string) bool {
 	return extMIME(ext) == actual
 }
 
-// ooxmlSpecs 描述 OOXML 办公文档的扩展名、内部目录前缀和规范 MIME 类型。
-var ooxmlSpecs = map[string]struct {
-	prefix string
-	mime   string
-}{
-	".docx": {"word/", "application/vnd.openxmlformats-officedocument.wordprocessingml.document"},
-	".xlsx": {"xl/", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"},
-	".pptx": {"ppt/", "application/vnd.openxmlformats-officedocument.presentationml.presentation"},
+// ooxmlPrefixes 是 OOXML 办公文档扩展名与 ZIP 内部应用目录前缀的映射；规范 MIME 类型取自 builtinExtMIME。
+var ooxmlPrefixes = map[string]string{
+	".docx": "word/",
+	".xlsx": "xl/",
+	".pptx": "ppt/",
 }
 
-// ole2MIME 是旧版 Office 扩展名对应的规范 MIME 类型。
-var ole2MIME = map[string]string{
-	".doc": "application/msword",
-	".xls": "application/vnd.ms-excel",
-	".ppt": "application/vnd.ms-powerpoint",
-}
-
-// activeMarkup 是浏览器打开时可能执行脚本的标记类型，不能伪装成纯文本文件通过校验。
-var activeMarkup = map[string]bool{
-	"text/html":             true,
-	"application/xhtml+xml": true,
-	"image/svg+xml":         true,
-	"text/xml":              true,
-	"application/xml":       true,
-}
-
-// activeTypes 是浏览器直接打开或加载时可能执行脚本的类型（含 JavaScript）。
+// activeTypes 是浏览器直接打开或加载时可能执行脚本的类型（HTML、SVG、XML、JavaScript）。
 var activeTypes = map[string]bool{
 	"text/html":                true,
 	"application/xhtml+xml":    true,
@@ -186,27 +167,30 @@ func (s *Service) detectContentType(ctx context.Context, r File) (string, error)
 
 	// OOXML：ZIP 容器中必须同时包含 [Content_Types].xml 和对应应用的目录，防止普通 ZIP 冒充办公文档。
 	if actual == "application/zip" {
-		if spec, ok := ooxmlSpecs[ext]; ok {
-			matched, err := s.isOOXML(ctx, r, spec.prefix)
+		if prefix, ok := ooxmlPrefixes[ext]; ok {
+			matched, err := s.isOOXML(ctx, r, prefix)
 			if err != nil {
 				return "", err
 			}
 			if matched {
-				return spec.mime, nil
+				return builtinExtMIME[ext], nil
 			}
 		}
 		return actual, nil
 	}
 
 	// 旧版 Office：校验 OLE2 复合文档魔数。
-	if m, ok := ole2MIME[ext]; ok && bytes.HasPrefix(sample, ole2Magic) {
-		return m, nil
+	switch ext {
+	case ".doc", ".xls", ".ppt":
+		if bytes.HasPrefix(sample, ole2Magic) {
+			return builtinExtMIME[ext], nil
+		}
 	}
 
 	// 纯文本与结构化文本：拒绝包含 NUL、非法 UTF-8 或 HTML/SVG/XML 等可执行标记的内容。
 	switch ext {
 	case ".txt", ".log", ".csv", ".md", ".json":
-		if activeMarkup[actual] || looksLikeActiveMarkup(sample) || !isSafeText(sample, int64(n) < r.Size) {
+		if IsActiveType(actual) || looksLikeActiveMarkup(sample) || !isSafeText(sample, int64(n) < r.Size) {
 			return actual, nil
 		}
 		if ext == ".json" {

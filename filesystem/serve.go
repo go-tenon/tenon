@@ -1,7 +1,9 @@
 package filesystem
 
 import (
+	"errors"
 	"io"
+	"io/fs"
 	"mime"
 	"net/http"
 	"path"
@@ -57,8 +59,9 @@ func Serve(w http.ResponseWriter, r *http.Request, files *Service, id uuid.UUID,
 		disposition = attachmentDisposition(f.Filename)
 	}
 
+	disk := files.disk(f)
 	if cfg.redirectTTL > 0 {
-		disk := files.disk(f)
+		var signedURL string
 		if rgetter, ok := disk.(ResponseSignGetter); ok {
 			signed, err := rgetter.SignGetWith(r.Context(), f.Key, cfg.redirectTTL, SignedGetOptions{
 				ContentType:        contentType,
@@ -67,24 +70,26 @@ func Serve(w http.ResponseWriter, r *http.Request, files *Service, id uuid.UUID,
 			if err != nil {
 				return err
 			}
-			w.Header().Set("X-Content-Type-Options", "nosniff")
-			w.Header().Set("Cache-Control", "no-store")
-			http.Redirect(w, r, signed.URL, http.StatusFound)
-			return nil
-		}
-		if getter, ok := disk.(SignGetter); ok && !forceAttach {
+			signedURL = signed.URL
+		} else if getter, ok := disk.(SignGetter); ok && !forceAttach {
 			signed, err := getter.SignGet(r.Context(), f.Key, cfg.redirectTTL)
 			if err != nil {
 				return err
 			}
+			signedURL = signed.URL
+		}
+		if signedURL != "" {
 			w.Header().Set("X-Content-Type-Options", "nosniff")
 			w.Header().Set("Cache-Control", "no-store")
-			http.Redirect(w, r, signed.URL, http.StatusFound)
+			http.Redirect(w, r, signedURL, http.StatusFound)
 			return nil
 		}
 	}
 
-	body, _, err := files.Open(r.Context(), id)
+	body, err := disk.Open(r.Context(), f.Key)
+	if errors.Is(err, fs.ErrNotExist) {
+		return ErrNotFound
+	}
 	if err != nil {
 		return err
 	}

@@ -44,7 +44,7 @@ type Option func(*Hub)
 func WithLogger(logger *slog.Logger) Option {
 	return func(h *Hub) {
 		if logger != nil {
-			h.logger = logger.With(logging.AttrComponent, "broadcast")
+			h.logger = logging.Or(logger).With(logging.AttrComponent, "broadcast")
 		}
 	}
 }

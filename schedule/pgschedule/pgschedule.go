@@ -47,10 +47,10 @@ func New(db bun.IDB) *Store {
 }
 
 // Claim 实现 schedule.Store：单条原子语句推进单调水位 last_tick，并在 allowOverlap 为 false 时尝试取得运行租约。
+// 运行租约的过期时间与判断统一使用 PostgreSQL 的权威时钟 clock_timestamp()，避免多实例时钟漂移引发并发双活。
 func (s *Store) Claim(ctx context.Context, name string, tick time.Time, owner string, ttl time.Duration, allowOverlap bool) (schedule.ClaimResult, error) {
 	now := time.Now().UTC()
 	tick = tick.UTC()
-	until := now.Add(ttl)
 
 	if allowOverlap {
 		res, err := s.db.NewRaw(`
@@ -78,21 +78,21 @@ WHERE s.last_tick IS NULL OR s.last_tick < excluded.last_tick`,
 	var heldOwner string
 	err := s.db.NewRaw(`
 INSERT INTO schedule_tasks AS s (name, created_at, updated_at, last_tick, running_owner, running_until)
-VALUES (?, ?, ?, ?, ?, ?)
+VALUES (?, ?, ?, ?, ?, clock_timestamp() + ? * interval '1 microsecond')
 ON CONFLICT (name) DO UPDATE SET
     updated_at    = excluded.updated_at,
     last_tick     = excluded.last_tick,
     running_owner = CASE
-        WHEN s.running_until IS NULL OR s.running_until <= ? THEN excluded.running_owner
+        WHEN s.running_until IS NULL OR s.running_until <= clock_timestamp() THEN excluded.running_owner
         ELSE s.running_owner
     END,
     running_until = CASE
-        WHEN s.running_until IS NULL OR s.running_until <= ? THEN excluded.running_until
+        WHEN s.running_until IS NULL OR s.running_until <= clock_timestamp() THEN excluded.running_until
         ELSE s.running_until
     END
 WHERE s.last_tick IS NULL OR s.last_tick < excluded.last_tick
 RETURNING running_owner`,
-		name, now, now, tick, owner, until, now, now,
+		name, now, now, tick, owner, ttl.Microseconds(),
 	).Scan(ctx, &heldOwner)
 	if errors.Is(err, sql.ErrNoRows) {
 		return schedule.AlreadyClaimed, nil
@@ -109,16 +109,15 @@ RETURNING running_owner`,
 // AcquireRunning 实现 schedule.Store：手动触发时不推进 last_tick，仅在无未过期租约时取得运行租约。
 func (s *Store) AcquireRunning(ctx context.Context, name, owner string, ttl time.Duration) (bool, error) {
 	now := time.Now().UTC()
-	until := now.Add(ttl)
 	res, err := s.db.NewRaw(`
 INSERT INTO schedule_tasks AS s (name, created_at, updated_at, running_owner, running_until)
-VALUES (?, ?, ?, ?, ?)
+VALUES (?, ?, ?, ?, clock_timestamp() + ? * interval '1 microsecond')
 ON CONFLICT (name) DO UPDATE SET
     updated_at    = excluded.updated_at,
     running_owner = excluded.running_owner,
     running_until = excluded.running_until
-WHERE s.running_until IS NULL OR s.running_until <= ?`,
-		name, now, now, owner, until, now,
+WHERE s.running_until IS NULL OR s.running_until <= clock_timestamp()`,
+		name, now, now, owner, ttl.Microseconds(),
 	).Exec(ctx)
 	if err != nil {
 		return false, errors.Wrapf(err, "pgschedule: acquire %q", name)
@@ -132,9 +131,9 @@ func (s *Store) Refresh(ctx context.Context, name, owner string, ttl time.Durati
 	now := time.Now().UTC()
 	res, err := s.db.NewRaw(`
 UPDATE schedule_tasks
-SET updated_at = ?, running_until = ?
-WHERE name = ? AND running_owner = ? AND running_until > ?`,
-		now, now.Add(ttl), name, owner, now,
+SET updated_at = ?, running_until = clock_timestamp() + ? * interval '1 microsecond'
+WHERE name = ? AND running_owner = ? AND running_until > clock_timestamp()`,
+		now, ttl.Microseconds(), name, owner,
 	).Exec(ctx)
 	if err != nil {
 		return false, errors.Wrapf(err, "pgschedule: refresh %q", name)
@@ -143,13 +142,13 @@ WHERE name = ? AND running_owner = ? AND running_until > ?`,
 	return n == 1, errors.Wrapf(err, "pgschedule: refresh %q", name)
 }
 
-// Release 实现 schedule.Store：释放 owner 持有的运行租约。
+// Release 实现 schedule.Store：释放 owner 持有的未过期运行租约。
 func (s *Store) Release(ctx context.Context, name, owner string) error {
 	now := time.Now().UTC()
 	_, err := s.db.NewRaw(`
 UPDATE schedule_tasks
 SET updated_at = ?, running_owner = '', running_until = NULL
-WHERE name = ? AND running_owner = ?`,
+WHERE name = ? AND running_owner = ? AND running_until > clock_timestamp()`,
 		now, name, owner,
 	).Exec(ctx)
 	return errors.Wrapf(err, "pgschedule: release %q", name)
@@ -157,13 +156,12 @@ WHERE name = ? AND running_owner = ?`,
 
 // States 实现 schedule.Store：单次查询返回全部任务的触发水位和运行状态。
 func (s *Store) States(ctx context.Context) (map[string]schedule.TaskState, error) {
-	now := time.Now().UTC()
 	var rows []struct {
-		Name         string       `bun:"name"`
-		LastTick     sql.NullTime `bun:"last_tick"`
-		RunningUntil sql.NullTime `bun:"running_until"`
+		Name     string       `bun:"name"`
+		LastTick sql.NullTime `bun:"last_tick"`
+		Running  bool         `bun:"running"`
 	}
-	err := s.db.NewRaw(`SELECT name, last_tick, running_until FROM schedule_tasks`).Scan(ctx, &rows)
+	err := s.db.NewRaw(`SELECT name, last_tick, (running_until IS NOT NULL AND running_until > clock_timestamp()) AS running FROM schedule_tasks`).Scan(ctx, &rows)
 	if err != nil {
 		return nil, errors.Wrap(err, "pgschedule: states")
 	}
@@ -173,9 +171,7 @@ func (s *Store) States(ctx context.Context) (map[string]schedule.TaskState, erro
 		if r.LastTick.Valid {
 			st.LastTick = r.LastTick.Time.UTC()
 		}
-		if r.RunningUntil.Valid && r.RunningUntil.Time.After(now) {
-			st.Running = true
-		}
+		st.Running = r.Running
 		out[r.Name] = st
 	}
 	return out, nil

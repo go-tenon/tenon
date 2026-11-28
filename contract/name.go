@@ -12,10 +12,9 @@ import (
 // tenonModule 是框架主模块的导入路径。
 var tenonModule = strings.TrimSuffix(reflect.TypeFor[Schema]().PkgPath(), "/contract")
 
-// bare 是类型名默认不加包名的模块：框架核心包（例如 ErrorModel、page.Offset）和 Huma（例如 ErrorDetail）。
-// 它们的类型名由框架保证不冲突；框架下以 api 结尾的接口子包按去掉 api 后缀的包名加前缀，避免同挂一个 API 时同名 DTO 冲突。
+// bare 是类型名默认不加包名的外部模块（Huma，例如 ErrorDetail）。
+// 框架包的规则在 qualify 中处理：核心包不加包名，以 api 结尾的接口子包按去掉 api 后缀的包名加前缀。
 var bare = []string{
-	tenonModule,
 	"github.com/danielgtaylor/huma/v2",
 }
 

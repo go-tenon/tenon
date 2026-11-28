@@ -27,7 +27,6 @@ import (
 
 // Transport 是离线的 http.RoundTripper，可并发使用。
 type Transport struct {
-	t         testing.TB
 	mu        sync.Mutex
 	routes    []*Route
 	requests  []Request
@@ -38,7 +37,7 @@ var _ http.RoundTripper = (*Transport)(nil)
 
 // New 创建一个没有登记任何响应的 Transport。测试结束时，如果有请求没有匹配到登记的地址，测试失败。
 func New(t testing.TB) *Transport {
-	f := &Transport{t: t}
+	f := &Transport{}
 	t.Cleanup(func() {
 		f.mu.Lock()
 		defer f.mu.Unlock()

@@ -42,13 +42,13 @@ func (t *Timestamps) BeforeAppendModel(_ context.Context, query bun.Query) error
 	switch query.(type) {
 	case *bun.InsertQuery:
 		if t.CreatedAt.IsZero() {
-			t.CreatedAt = now()
+			t.CreatedAt = Now()
 		}
 		if t.UpdatedAt.IsZero() {
 			t.UpdatedAt = t.CreatedAt
 		}
 	case *bun.UpdateQuery:
-		t.UpdatedAt = now()
+		t.UpdatedAt = Now()
 	}
 	return nil
 }
@@ -60,7 +60,7 @@ func (*Timestamps) BeforeUpdate(_ context.Context, query *bun.UpdateQuery) error
 		return nil
 	}
 	if v := reflect.ValueOf(query.GetModel().Value()); v.Kind() == reflect.Pointer && v.IsNil() {
-		query.Set("updated_at = ?", now())
+		query.Set("updated_at = ?", Now())
 	}
 	return nil
 }
@@ -77,6 +77,3 @@ func Now() time.Time { return time.Now().UTC().Truncate(time.Microsecond) }
 
 // NewID 返回按时间递增的 UUIDv7 字符串，适用于主键 ID 生成。
 func NewID() string { return uuid.Must(uuid.NewV7()).String() }
-
-// now 返回写入时间列的当前时间：UTC，截到微秒。
-func now() time.Time { return Now() }

@@ -59,11 +59,14 @@ func decodeWith(e encoding.Encoding, data []byte) string {
 	return strings.ToValidUTF8(string(decoded), "\uFFFD")
 }
 
+// crNullReplacer 把 CRLF 和单独的 CR 转为 LF，并去掉 NUL 字节。
+var crNullReplacer = strings.NewReplacer("\r\n", "\n", "\r", "\n", "\x00", "")
+
 // Normalize 把 CRLF 和单独的 CR 转为 LF，并去掉开头的 BOM 和 NUL 字节。
 func Normalize(s string) string {
 	s = strings.TrimPrefix(s, "\uFEFF")
 	if strings.ContainsAny(s, "\r\x00") {
-		s = strings.NewReplacer("\r\n", "\n", "\r", "\n", "\x00", "").Replace(s)
+		s = crNullReplacer.Replace(s)
 	}
 	return s
 }

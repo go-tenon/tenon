@@ -17,16 +17,12 @@ type Config struct {
 	APIKey string       `yaml:"api_key"`
 }
 
-// Validate 检查配置完整。
+// Validate 检查除发件人之外的发送配置；From 由其自身的 Validate 检查。
 func (c Config) Validate() error {
-	var errs []error
-	if err := c.From.Validate(); err != nil {
-		errs = append(errs, errors.Wrap(err, "from"))
-	}
 	if strings.TrimSpace(c.APIKey) == "" {
-		errs = append(errs, errors.New("api_key is required"))
+		return errors.New("api_key is required")
 	}
-	return errors.Join(errs...)
+	return nil
 }
 
 // Mailer 通过 Resend 发送邮件，可并发使用。
@@ -39,6 +35,9 @@ var _ mail.Mailer = (*Mailer)(nil)
 
 // New 用 cfg.APIKey 创建 Resend 客户端。
 func New(cfg Config) (*Mailer, error) {
+	if err := cfg.From.Validate(); err != nil {
+		return nil, errors.Wrap(err, "resend: from")
+	}
 	if err := cfg.Validate(); err != nil {
 		return nil, errors.Wrap(err, "resend")
 	}

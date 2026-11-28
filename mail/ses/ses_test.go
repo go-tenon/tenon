@@ -225,8 +225,11 @@ func TestNewRequiresRegion(t *testing.T) {
 
 func TestConfigValidate(t *testing.T) {
 	err := ses.Config{AccessKey: "AKID"}.Validate()
-	if err == nil || !strings.Contains(err.Error(), "from") || !strings.Contains(err.Error(), "set together") {
+	if err == nil || !strings.Contains(err.Error(), "set together") {
 		t.Fatalf("err = %v", err)
+	}
+	if _, err := ses.New(ses.Config{Region: "us-east-1"}); err == nil || !strings.Contains(err.Error(), "from") {
+		t.Fatalf("empty from err = %v", err)
 	}
 	if err := (ses.Config{From: from}).Validate(); err != nil {
 		t.Fatal(err)

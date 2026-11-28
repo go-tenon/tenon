@@ -270,21 +270,13 @@ func (d *document) blocks(node *ooxml.Node, blocks *[]string) error {
 
 // add 追加一个非空的块。在表格单元格之外，块和它的分隔符在加入时就计入输出预算。
 func (d *document) add(blocks *[]string, block string) error {
-	if block == "" {
+	if d.inCell {
+		if block != "" {
+			*blocks = append(*blocks, block)
+		}
 		return nil
 	}
-	if !d.inCell && d.output >= 0 {
-		size := int64(len(block))
-		if len(*blocks) > 0 {
-			size += 2
-		}
-		if size > d.output {
-			return &convert.LimitError{Limit: convert.LimitOutput, Max: d.limits.MaxOutputBytes}
-		}
-		d.output -= size
-	}
-	*blocks = append(*blocks, block)
-	return nil
+	return mdwrite.AppendBlock(blocks, block, &d.output, d.limits.MaxOutputBytes)
 }
 
 // paragraph 按样式、大纲级别和编号渲染一个段落。

@@ -1,8 +1,6 @@
 package config
 
 import (
-	"bytes"
-	"io"
 	"os"
 	"strings"
 
@@ -45,16 +43,8 @@ func Value(key string, files ...string) (value string, ok bool, err error) {
 
 // lookupKey 返回文件 path 中键路径 key 的节点，没有这一项时返回 nil。
 func lookupKey(path, key string) (*yaml.Node, error) {
-	data, err := os.ReadFile(path)
+	doc, err := loadYAML(path)
 	if err != nil {
-		return nil, err
-	}
-	loader, err := yaml.NewLoader(bytes.NewReader(data))
-	if err != nil {
-		return nil, err
-	}
-	var doc yaml.Node
-	if err := loader.Load(&doc); err != nil && !errors.Is(err, io.EOF) {
 		return nil, err
 	}
 	if doc.Kind == 0 || len(doc.Content) == 0 {

@@ -72,7 +72,7 @@ var fields = [][2]string{
 // Render 生成 PDF。连不上 Gotenberg、排队已满（429）或超时（503）时返回 pdf.ErrUnavailable；
 // 其他失败（例如引用的文件加载失败）返回带有 Gotenberg 说明的普通错误。
 func (r *Renderer) Render(ctx context.Context, doc pdf.Document) ([]byte, error) {
-	body, contentType, err := form(ctx, doc)
+	body, contentType, err := form(doc)
 	if err != nil {
 		return nil, err
 	}
@@ -108,7 +108,7 @@ func (r *Renderer) Render(ctx context.Context, doc pdf.Document) ([]byte, error)
 }
 
 // form 编码请求体：index.html、Assets 的顶层文件和固定参数。
-func form(ctx context.Context, doc pdf.Document) (*bytes.Buffer, string, error) {
+func form(doc pdf.Document) (*bytes.Buffer, string, error) {
 	if len(doc.HTML) == 0 {
 		return nil, "", errors.New("gotenberg: document has no HTML")
 	}

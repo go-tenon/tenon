@@ -22,7 +22,6 @@ import (
 type Disk struct {
 	root    *os.Root
 	baseURL string
-	prefix  string
 	handler http.Handler
 }
 
@@ -52,7 +51,7 @@ func Open(cfg filesystem.LocalConfig) (*Disk, error) {
 		return nil, errors.Wrap(err, "local")
 	}
 	prefix := strings.TrimSuffix(u.Path, "/")
-	d := &Disk{root: root, baseURL: strings.TrimSuffix(u.String(), "/"), prefix: prefix}
+	d := &Disk{root: root, baseURL: strings.TrimSuffix(u.String(), "/")}
 	d.handler = http.StripPrefix(prefix, http.FileServerFS(publicFS{root.FS()}))
 	return d, nil
 }

@@ -106,22 +106,26 @@ func Cleanup(db bun.IDB) func(ctx context.Context, limit int) (int, error) {
 		panic("pglimit: nil database")
 	}
 	return func(ctx context.Context, limit int) (int, error) {
-		if limit <= 0 {
-			return 0, errors.New("pglimit: cleanup limit must be positive")
-		}
-		res, err := db.NewRaw(`
-DELETE FROM rate_limits WHERE (name, key) IN (
-    SELECT name, key FROM rate_limits WHERE tat <= clock_timestamp() ORDER BY tat LIMIT ? FOR UPDATE SKIP LOCKED
-)`, limit).Exec(ctx)
-		if err != nil {
-			return 0, errors.Wrap(err, "pglimit: cleanup")
-		}
-		n, err := res.RowsAffected()
-		return int(n), errors.Wrap(err, "pglimit: cleanup")
+		return cleanup(ctx, db, limit)
 	}
 }
 
 // Cleanup 删除最多 limit 个配额已经回满的 key（所有限流器的），返回删除的个数，可以直接交给 schedule.Cleanup 定时执行。
 func (l *Limiter) Cleanup(ctx context.Context, limit int) (int, error) {
-	return Cleanup(l.db)(ctx, limit)
+	return cleanup(ctx, l.db, limit)
+}
+
+func cleanup(ctx context.Context, db bun.IDB, limit int) (int, error) {
+	if limit <= 0 {
+		return 0, errors.New("pglimit: cleanup limit must be positive")
+	}
+	res, err := db.NewRaw(`
+DELETE FROM rate_limits WHERE (name, key) IN (
+    SELECT name, key FROM rate_limits WHERE tat <= clock_timestamp() ORDER BY tat LIMIT ? FOR UPDATE SKIP LOCKED
+)`, limit).Exec(ctx)
+	if err != nil {
+		return 0, errors.Wrap(err, "pglimit: cleanup")
+	}
+	n, err := res.RowsAffected()
+	return int(n), errors.Wrap(err, "pglimit: cleanup")
 }

@@ -2,7 +2,6 @@ package scheduleapi
 
 import (
 	"context"
-	"log/slog"
 	"time"
 
 	"github.com/cockroachdb/errors"
@@ -10,6 +9,7 @@ import (
 	"github.com/uptrace/bun"
 
 	"github.com/go-tenon/tenon/database"
+	"github.com/go-tenon/tenon/logging"
 	"github.com/go-tenon/tenon/schedule"
 )
 
@@ -75,7 +75,7 @@ func Observer(db bun.IDB) schedule.Observer {
 		r.ID = uuid.Must(uuid.NewV7())
 		// 任务被取消（例如超时、停止）时 ctx 已经结束，记录照样写入。
 		if _, err := db.NewInsert().Model(r).Exec(context.WithoutCancel(ctx)); err != nil {
-			slog.ErrorContext(ctx, "record schedule run failed", "task", r.Task, "error", err)
+			logging.Or(nil).With(logging.AttrComponent, "scheduleapi").ErrorContext(ctx, "record schedule run failed", "task", r.Task, "error", err)
 		}
 	}
 }
@@ -83,16 +83,27 @@ func Observer(db bun.IDB) schedule.Observer {
 // Cleanup 返回删除 keep 以前的执行记录的清理函数，交给 schedule.Cleanup 注册为定时任务：
 //
 //	sched.Add("schedule-runs-cleanup", "@daily", schedule.Cleanup(scheduleapi.Cleanup(db, 7*24*time.Hour), 1000))
+//
+// db 为 nil 或 keep 不为正时 panic。
 func Cleanup(db bun.IDB, keep time.Duration) func(ctx context.Context, limit int) (int, error) {
+	if db == nil {
+		panic("scheduleapi: nil database")
+	}
+	if keep <= 0 {
+		panic("scheduleapi: keep must be positive")
+	}
 	return func(ctx context.Context, limit int) (int, error) {
+		if limit <= 0 {
+			return 0, errors.New("scheduleapi: cleanup limit must be positive")
+		}
 		res, err := db.NewDelete().Model((*run)(nil)).
 			Where("id IN (?)", db.NewSelect().Model((*run)(nil)).Column("id").
-				Where("started_at < ?", time.Now().Add(-keep)).Limit(int64(limit))).
+				Where("started_at < ?", time.Now().Add(-keep)).Order("started_at ASC").Limit(int64(limit)).For("UPDATE SKIP LOCKED")).
 			Exec(ctx)
 		if err != nil {
 			return 0, errors.Wrap(err, "cleanup schedule runs")
 		}
 		n, err := res.RowsAffected()
-		return int(n), err
+		return int(n), errors.Wrap(err, "cleanup schedule runs")
 	}
 }

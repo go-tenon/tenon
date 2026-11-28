@@ -54,20 +54,22 @@ func (s *Store) Acquire(_ context.Context, name, owner string, ttl time.Duration
 
 // Refresh 实现 lock.Store。
 func (s *Store) Refresh(_ context.Context, name, owner string, ttl time.Duration) (bool, error) {
+	now := time.Now()
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if h, ok := s.locks[name]; !ok || h.owner != owner {
+	if h, ok := s.locks[name]; !ok || h.owner != owner || !now.Before(h.expires) {
 		return false, nil
 	}
-	s.locks[name] = held{owner: owner, expires: time.Now().Add(ttl)}
+	s.locks[name] = held{owner: owner, expires: now.Add(ttl)}
 	return true, nil
 }
 
 // Release 实现 lock.Store。
 func (s *Store) Release(_ context.Context, name, owner string) (bool, error) {
+	now := time.Now()
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if h, ok := s.locks[name]; !ok || h.owner != owner {
+	if h, ok := s.locks[name]; !ok || h.owner != owner || !now.Before(h.expires) {
 		return false, nil
 	}
 	delete(s.locks, name)
@@ -126,6 +128,13 @@ func TestStore(t *testing.T, newStore func() lock.Store) {
 			t.Fatal(err)
 		}
 		time.Sleep(50 * time.Millisecond)
+		// 即使尚未被他人抢占，已过期的锁也不可续期或释放。
+		if err := stale.Refresh(ctx, time.Minute); !errors.Is(err, lock.ErrNotHeld) {
+			t.Fatalf("expired refresh err=%v", err)
+		}
+		if err := stale.Release(ctx); !errors.Is(err, lock.ErrNotHeld) {
+			t.Fatalf("expired release err=%v", err)
+		}
 		fresh, err := locker.Acquire(ctx, "a", time.Minute)
 		if err != nil {
 			t.Fatalf("acquire expired err=%v", err)
