@@ -89,13 +89,11 @@ func runServe(t *testing.T, selected int, failOn string, args ...string) ([]stri
 
 func TestServeRunsAllDefaultParts(t *testing.T) {
 	t.Parallel()
-	for _, args := range [][]string{nil, {command.AllParts}} {
-		events, err := runServe(t, 2, "", args...)
-		if err != nil {
-			t.Fatal(err)
-		}
-		checkAllParts(t, events)
+	events, err := runServe(t, 2, "")
+	if err != nil {
+		t.Fatal(err)
 	}
+	checkAllParts(t, events)
 }
 
 // checkAllParts 检查运行全部部分时的事件。
@@ -126,6 +124,28 @@ func TestServeRunsOnePart(t *testing.T) {
 	}
 }
 
+func TestServeRunsMultipleParts(t *testing.T) {
+	t.Parallel()
+	events, err := runServe(t, 2, "", "http", "worker")
+	if err != nil {
+		t.Fatal(err)
+	}
+	checkAllParts(t, events)
+
+	events, err = runServe(t, 2, "", "worker", "realtime")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"open blog", "start worker", "start realtime"}; !slices.Equal(events[:3], want) {
+		t.Fatalf("events = %q, want prefix %q", events, want)
+	}
+	run := events[3:5]
+	slices.Sort(run)
+	if !slices.Equal(run, []string{"run realtime", "run worker"}) || events[5] != "close" || len(events) != 6 {
+		t.Fatalf("events = %q", events)
+	}
+}
+
 func TestServeStartFailureRunsNothing(t *testing.T) {
 	t.Parallel()
 	events, err := runServe(t, 2, "worker")
@@ -137,9 +157,9 @@ func TestServeStartFailureRunsNothing(t *testing.T) {
 	}
 }
 
-func TestServeRejectsUnknownOrExtraParts(t *testing.T) {
+func TestServeRejectsUnknownOrDuplicateParts(t *testing.T) {
 	t.Parallel()
-	for _, args := range [][]string{{"mailer"}, {"http", "worker"}} {
+	for _, args := range [][]string{{"mailer"}, {"all"}, {"worker", "worker"}, {"http", "mailer"}} {
 		events, err := runServe(t, 0, "", args...)
 		if command.ExitCode(err) != command.ExitUsage || len(events) != 0 {
 			t.Errorf("serve %v: exit=%d err=%v events=%q", args, command.ExitCode(err), err, events)
@@ -172,7 +192,6 @@ func TestServeRejectsInvalidParts(t *testing.T) {
 		{{Name: "", Start: start}},
 		{{Name: "http", Start: start}, {Name: "http", Start: start}},
 		{{Name: "http"}},
-		{{Name: command.AllParts, Start: start}},
 	} {
 		func() {
 			defer func() {

@@ -261,7 +261,7 @@ func New(opts Options) (*mcp.Server, error) {
 	mcp.AddTool(srv, &mcp.Tool{
 		Name:        "tenon_deploy_status",
 		Title:       "线上部署状态",
-		Description: "通过 SSH 并发查询远端目标实例各主机当前的发布版本与每个 systemd unit 的运行状态（ActiveState、SubState、StatusText）。可按 target、role、host 过滤。",
+		Description: "通过 SSH 并发查询远端目标实例各主机当前的发布版本与 systemd unit 运行状态（ActiveState、SubState、StatusText）。可按 target、role、host 过滤。",
 		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true},
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in deployStatusArgs) (*mcp.CallToolResult, any, error) {
 		loadOpts, err := resolveDeployOpts(in.Dir, in.TargetsDir)
@@ -289,7 +289,7 @@ func New(opts Options) (*mcp.Server, error) {
 	mcp.AddTool(srv, &mcp.Tool{
 		Name:        "tenon_deploy_logs",
 		Title:       "聚合拉取线上日志",
-		Description: "通过 SSH 并发拉取单台或多台线上主机的 journald 日志。支持按 target、role、host、part、since（如 15m、1h）、contains（如 ERR 或 X-Request-ID）过滤，每台默认返回 100 行（最多 1000 行）。",
+		Description: "通过 SSH 并发拉取单台或多台线上主机的 journald 日志。支持按 target、role、host、since（如 15m、1h）、contains（如 ERR 或 X-Request-ID）过滤，每台默认返回 100 行（最多 1000 行）。",
 		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true},
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in deployLogsArgs) (*mcp.CallToolResult, any, error) {
 		loadOpts, err := resolveDeployOpts(in.Dir, in.TargetsDir)
@@ -317,7 +317,6 @@ func New(opts Options) (*mcp.Server, error) {
 		report, err := deploy.CollectLogs(ctx, r, target, deploy.LogsOptions{
 			Role:     in.Role,
 			Host:     in.Host,
-			Part:     in.Part,
 			Lines:    lines,
 			Since:    in.Since,
 			Contains: in.Contains,
@@ -412,7 +411,6 @@ type deployLogsArgs struct {
 	Target     string `json:"target,omitempty" jsonschema:"目标实例名（仅存在唯一实例时可省略，多实例时必填）"`
 	Role       string `json:"role,omitempty" jsonschema:"按角色过滤主机，留空聚合全部主机"`
 	Host       string `json:"host,omitempty" jsonschema:"只查看指定主机"`
-	Part       string `json:"part,omitempty" jsonschema:"只查看指定服务部分（如 http），留空查看全部部分"`
 	Lines      int    `json:"lines,omitempty" jsonschema:"每台主机返回最后几行，默认 100，最多 1000"`
 	Since      string `json:"since,omitempty" jsonschema:"时间范围，例如 15m、1h"`
 	Contains   string `json:"contains,omitempty" jsonschema:"只保留包含该文字的行，例如 ERR 或 X-Request-ID"`

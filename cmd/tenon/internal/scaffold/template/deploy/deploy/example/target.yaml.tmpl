@@ -18,22 +18,23 @@
 #   - ../../../config/app.yaml
 #   - ./config.yaml
 
-# 单机最简写法（在一个进程中运行全部部分 all）：
+# 单机或同构多机写法（每台运行完整 serve）：
 hosts:
   - 203.0.113.10
+# max_parallel: 1
+# stop_timeout: 45s
 
-# 多服务多机写法（把上面的 hosts 换成 roles，同一台主机可同时出现在多个角色下）：
+# 按服务器拆分角色写法（把上面的 hosts 换成 roles，一机只属于一个角色、运行单个进程）：
 # migrate_host: 10.0.1.21
 # roles:
 #   http:
 #     hosts: [10.0.1.11, 10.0.1.12]
 #     max_parallel: 1
 #     stop_timeout: 30s
-#   worker:
+#   background:
+#     parts: [worker, scheduler]
 #     hosts: [10.0.1.21]
 #     stop_timeout: 120s
-#   scheduler:
-#     hosts: [10.0.1.21]
 
 # 可选：维护页标记文件路径，配合反向代理在维护期返回 503
 # maintenance_file: /etc/nginx/[[.Slug]].maintenance

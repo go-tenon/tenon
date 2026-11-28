@@ -23,21 +23,20 @@ type SetupReport struct {
 	Instance    string   `json:"instance"`               // 远端实例名
 	ObserveUser string   `json:"observe_user,omitempty"` // 初始化的只读观测用户
 	DryRun      bool     `json:"dry_run"`                // 是否为预演模式
-	UnitPath    string   `json:"unit_path"`              // systemd 模板 unit 路径
+	UnitPath    string   `json:"unit_path"`              // systemd unit 路径
 	WrapperPath string   `json:"wrapper_path"`           // 安装在 PATH 中的运维包装脚本路径
 	Hosts       []string `json:"hosts"`                  // 已初始化的主机地址列表
 }
 
 // Setup 幂等初始化目标主机：检查 Linux/systemd/glibc，创建系统用户、内容寻址目录和可选的环境变量文件骨架，
-// 写入按 instance 隔离的 systemd 模板 unit、角色级 drop-in 覆盖文件与 /usr/local/bin/<instance> 包装脚本并执行 daemon-reload。
+// 按主机角色写入自包含的 /etc/systemd/system/<instance>.service 与 /usr/local/bin/<instance> 包装脚本并执行 daemon-reload。
 func Setup(ctx context.Context, r Runner, t Target, opts SetupOptions, out io.Writer) (*SetupReport, error) {
 	hosts, err := t.FilterHosts(opts.Role, opts.Host)
 	if err != nil {
 		return nil, err
 	}
 	hasSSR := opts.HasSSR || t.HasSSR
-	unitPath := TemplateUnitPath(t.Instance)
-	unitContent := RenderUnit(t)
+	unitPath := UnitPath(t.Instance)
 	wrapperPath := WrapperPath(t.Instance)
 	wrapperContent := RenderWrapper(t)
 	envDir := path.Dir(t.EnvFile)
@@ -58,8 +57,13 @@ func Setup(ctx context.Context, r Runner, t Target, opts SetupOptions, out io.Wr
 
 	for _, h := range hosts {
 		report.Hosts = append(report.Hosts, h.Addr)
-		fmt.Fprintf(out, "[%s] 初始化 %s（角色 %s，用户 %s，目录 %s）\n",
-			h.Addr, t.DisplayLabel(), strings.Join(h.Roles, ","), t.ServiceUser, t.Dir)
+		if h.Role != "" {
+			fmt.Fprintf(out, "[%s] 初始化 %s（角色 %s，用户 %s，目录 %s）\n",
+				h.Addr, t.DisplayLabel(), h.Role, t.ServiceUser, t.Dir)
+		} else {
+			fmt.Fprintf(out, "[%s] 初始化 %s（用户 %s，目录 %s）\n",
+				h.Addr, t.DisplayLabel(), t.ServiceUser, t.Dir)
+		}
 		if opts.DryRun {
 			fmt.Fprintf(out, "[%s] (dry-run) 写入 %s 与 %s，并创建目录 %s、%s、%s、%s\n",
 				h.Addr, unitPath, wrapperPath, binDir, artifactsDir, releasesDir, storageDir)
@@ -116,13 +120,11 @@ fi
 			return nil, fmt.Errorf("[%s] 创建用户和目录失败: %w", h.Addr, err)
 		}
 
-		// 3. 写入 systemd 模板 unit 并同步角色级 drop-in，随后 daemon-reload。
+		// 3. 写入自包含的 systemd unit 并执行 daemon-reload。
+		unitContent := RenderUnit(t, h)
 		writeUnit := installFromStdinCommand("644", unitPath) + " && sudo systemctl daemon-reload"
 		if err := r.Run(ctx, h, writeUnit, strings.NewReader(unitContent), io.Discard, out); err != nil {
 			return nil, fmt.Errorf("[%s] 写入 %s 失败: %w", h.Addr, unitPath, err)
-		}
-		if _, err := syncDropIns(ctx, r, t, h); err != nil {
-			return nil, err
 		}
 		// 4. 在 /usr/local/bin/<instance> 安装运维包装脚本，登录服务器后可在任意目录直接运行实例子命令。
 		writeWrapper := "sudo install -d -m 755 -o root -g root /usr/local/bin && " + installFromStdinCommand("755", wrapperPath)

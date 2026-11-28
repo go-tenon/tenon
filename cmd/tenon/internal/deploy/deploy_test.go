@@ -177,20 +177,37 @@ hosts: [203.0.113.20]
 func TestBuildTargetMultiRoleAndValidationErrors(t *testing.T) {
 	t.Parallel()
 	af := deploy.AppFile{App: "blog"}
+
+	// 同构 hosts 写法支持顶层 max_parallel、stop_timeout 和 env，且不生成假角色。
+	homo, err := deploy.BuildTarget(af, "", "blog", "prod", deploy.TargetFile{
+		Hosts:       []string{"10.0.1.1", "10.0.1.2"},
+		MaxParallel: 2,
+		StopTimeout: "60s",
+		Env:         map[string]string{"GOMAXPROCS": "2"},
+	}, "")
+	if err != nil {
+		t.Fatalf("BuildTarget homo: %v", err)
+	}
+	if len(homo.Roles) != 0 || homo.Hosts[0].Role != "" || len(homo.Hosts[0].Parts) != 0 ||
+		homo.Hosts[0].MaxParallel != 2 || homo.Hosts[0].StopTimeout != "60s" || homo.Hosts[0].Env["GOMAXPROCS"] != "2" {
+		t.Fatalf("unexpected homo target: %+v", homo)
+	}
+
+	// 按服务器拆分的 roles：支持单角色多 part（如 background: [worker, scheduler]），且继承并覆盖顶层参数。
 	multi, err := deploy.BuildTarget(af, "", "blog", "prod", deploy.TargetFile{
+		StopTimeout: "45s",
+		Env:         map[string]string{"GOMAXPROCS": "2", "APP_REGION": "cn"},
 		Roles: map[string]deploy.Role{
 			"http": {
 				Hosts:       []string{"10.0.1.11", "10.0.1.12", "10.0.1.13"},
 				MaxParallel: 2,
 				StopTimeout: "30s",
 			},
-			"worker": {
+			"background": {
+				Parts:       []string{"worker", "scheduler"},
 				Hosts:       []string{"10.0.1.21", "10.0.1.22"},
 				StopTimeout: "120s",
 				Env:         map[string]string{"GOMAXPROCS": "4"},
-			},
-			"scheduler": {
-				Hosts: []string{"10.0.1.21"},
 			},
 		},
 	}, "")
@@ -201,11 +218,9 @@ func TestBuildTargetMultiRoleAndValidationErrors(t *testing.T) {
 		t.Fatalf("migrate host = %s, want 10.0.1.21", multi.MigrateHost().Addr)
 	}
 	h21, ok := multi.HostByAddr("10.0.1.21")
-	if !ok || !slices.Equal(h21.Parts, []string{"scheduler", "worker"}) || !slices.Equal(h21.Roles, []string{"scheduler", "worker"}) {
-		t.Fatalf("merged host 10.0.1.21 = %+v", h21)
-	}
-	if di := h21.DropIns["worker"]; di.StopTimeout != "120s" || di.Env["GOMAXPROCS"] != "4" {
-		t.Fatalf("worker drop-in = %+v", di)
+	if !ok || h21.Role != "background" || !slices.Equal(h21.Parts, []string{"worker", "scheduler"}) ||
+		h21.StopTimeout != "120s" || h21.Env["GOMAXPROCS"] != "4" || h21.Env["APP_REGION"] != "cn" {
+		t.Fatalf("background host 10.0.1.21 = %+v", h21)
 	}
 	waves := multi.RolloutWaves()
 	if len(waves) != 4 || waves[0].Name != "backend-canary" || waves[2].Name != "http-canary" || waves[3].MaxParallel != 2 {
@@ -221,8 +236,11 @@ func TestBuildTargetMultiRoleAndValidationErrors(t *testing.T) {
 		"bad instance":     {af, deploy.TargetFile{Instance: "Bad_Name", Hosts: []string{"a"}}},
 		"both hosts roles": {af, deploy.TargetFile{Hosts: []string{"a"}, Roles: map[string]deploy.Role{"http": {Hosts: []string{"a"}}}}},
 		"bad migrate_host": {af, deploy.TargetFile{MigrateHost: "nope", Hosts: []string{"a"}}},
-		"mix all and http": {af, deploy.TargetFile{Roles: map[string]deploy.Role{"all": {Hosts: []string{"a"}}, "http": {Hosts: []string{"a"}}}}},
-		"bad env key":      {af, deploy.TargetFile{Roles: map[string]deploy.Role{"worker": {Hosts: []string{"a"}, Env: map[string]string{"bad-key": "1"}}}}},
+		"cross-role host":  {af, deploy.TargetFile{Roles: map[string]deploy.Role{"http": {Hosts: []string{"a"}}, "worker": {Hosts: []string{"a"}}}}},
+		"dup host":         {af, deploy.TargetFile{Hosts: []string{"a", "a"}}},
+		"dup role part":    {af, deploy.TargetFile{Roles: map[string]deploy.Role{"bg": {Parts: []string{"worker", "worker"}, Hosts: []string{"a"}}}}},
+		"bad top env key":  {af, deploy.TargetFile{Hosts: []string{"a"}, Env: map[string]string{"bad-key": "1"}}},
+		"bad role env key": {af, deploy.TargetFile{Roles: map[string]deploy.Role{"worker": {Hosts: []string{"a"}, Env: map[string]string{"bad-key": "1"}}}}},
 		"dup remote cfg":   {af, deploy.TargetFile{Hosts: []string{"a"}, ConfigFiles: []string{"../a/config.yaml", "./config.yaml"}}},
 	} {
 		if _, err := deploy.BuildTarget(tc.af, "", "blog", "prod", tc.tf, ""); err == nil {
@@ -256,7 +274,7 @@ func TestParseGitHubRepoAndReleaseID(t *testing.T) {
 	}
 }
 
-func TestRenderUnitDropInAndWrapperWithCustomInstance(t *testing.T) {
+func TestRenderUnitAndWrapperWithCustomInstance(t *testing.T) {
 	t.Parallel()
 	target, err := deploy.BuildTarget(deploy.AppFile{App: "omirouter"}, "", "omirouter", "partner-acme", deploy.TargetFile{
 		Instance:    "acme-router",
@@ -266,16 +284,17 @@ func TestRenderUnitDropInAndWrapperWithCustomInstance(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	unit := deploy.RenderUnit(target)
+	unit := deploy.RenderUnit(target, target.Hosts[0])
 	for _, want := range []string{
-		"Description=acme-router %i",
+		"Description=acme-router\n",
 		"Type=notify-reload",
-		"RuntimeDirectory=acme-router/%i",
-		"PIDFile=/run/acme-router/%i/daemon.pid",
+		"RuntimeDirectory=acme-router\n",
+		"PIDFile=/run/acme-router/daemon.pid\n",
 		"User=acme-router",
 		"WorkingDirectory=/opt/acme-router",
 		"EnvironmentFile=-/etc/acme-router/env",
-		"ExecStart=/opt/acme-router/bin/acme-router --config config/config.yaml serve %i",
+		"ExecStart=/opt/acme-router/bin/acme-router --config config/config.yaml serve\n",
+		"TimeoutStopSec=45s\n",
 	} {
 		if !strings.Contains(unit, want) {
 			t.Errorf("unit missing %q:\n%s", want, unit)
@@ -295,25 +314,36 @@ func TestRenderUnitDropInAndWrapperWithCustomInstance(t *testing.T) {
 		}
 	}
 
-	// 显式指定 env_file 时使用严格模式（不带前导 -）。
-	strict, err := deploy.BuildTarget(deploy.AppFile{App: "blog"}, "", "blog", "prod", deploy.TargetFile{
+	// 按角色渲染自包含 unit：直写 TimeoutStopSec、Environment 与 serve <parts...>。
+	roleTarget, err := deploy.BuildTarget(deploy.AppFile{App: "blog"}, "", "blog", "prod", deploy.TargetFile{
 		EnvFile: "/etc/blog/env",
-		Hosts:   []string{"10.0.0.1"},
+		Roles: map[string]deploy.Role{
+			"background": {
+				Parts:       []string{"worker", "scheduler"},
+				Hosts:       []string{"10.0.0.2"},
+				StopTimeout: "120s",
+				Env:         map[string]string{"GOMAXPROCS": "4"},
+			},
+		},
 	}, "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := deploy.RenderUnit(strict); !strings.Contains(got, "EnvironmentFile=/etc/blog/env\n") {
-		t.Errorf("strict env_file unit:\n%s", got)
-	}
-
-	dropIn := deploy.RenderDropIn(deploy.PartDropIn{StopTimeout: "120s", Env: map[string]string{"GOMAXPROCS": "4"}})
-	if !strings.Contains(dropIn, "TimeoutStopSec=120s") || !strings.Contains(dropIn, `Environment="GOMAXPROCS=4"`) {
-		t.Errorf("unexpected drop-in:\n%s", dropIn)
+	roleUnit := deploy.RenderUnit(roleTarget, roleTarget.Hosts[0])
+	for _, want := range []string{
+		"Description=blog (background)\n",
+		"EnvironmentFile=/etc/blog/env\n",
+		`Environment="GOMAXPROCS=4"` + "\n",
+		"ExecStart=/opt/blog/bin/blog serve worker scheduler\n",
+		"TimeoutStopSec=120s\n",
+	} {
+		if !strings.Contains(roleUnit, want) {
+			t.Errorf("role unit missing %q:\n%s", want, roleUnit)
+		}
 	}
 }
 
-func TestSetupCreatesArtifactsAndDropInsByInstance(t *testing.T) {
+func TestSetupCreatesArtifactsAndUnitByInstance(t *testing.T) {
 	t.Parallel()
 	target, err := deploy.BuildTarget(deploy.AppFile{App: "omirouter"}, "", "omirouter", "partner-acme", deploy.TargetFile{
 		Instance: "acme-router",
@@ -331,16 +361,18 @@ func TestSetupCreatesArtifactsAndDropInsByInstance(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Setup: %v", err)
 	}
-	if report.Instance != "acme-router" || report.UnitPath != "/etc/systemd/system/acme-router@.service" || report.WrapperPath != "/usr/local/bin/acme-router" {
+	if report.Instance != "acme-router" || report.UnitPath != "/etc/systemd/system/acme-router.service" || report.WrapperPath != "/usr/local/bin/acme-router" {
 		t.Fatalf("report = %+v", report)
 	}
-	var hasArtifactsDir, wroteDropIn, wroteWrapper, createdEnv bool
+	var hasArtifactsDir, wroteUnit, wroteWrapper, createdEnv bool
 	for _, c := range runner.calls {
 		if strings.Contains(c.Script, "'/opt/acme-router/artifacts'") {
 			hasArtifactsDir = true
 		}
-		if strings.Contains(c.Script, "acme-router@worker.service.d/override.conf") && strings.Contains(string(c.Stdin), "TimeoutStopSec=120s") {
-			wroteDropIn = true
+		if strings.Contains(c.Script, "'/etc/systemd/system/acme-router.service'") &&
+			strings.Contains(string(c.Stdin), "TimeoutStopSec=120s") &&
+			strings.Contains(string(c.Stdin), "ExecStart=/opt/acme-router/bin/acme-router serve worker") {
+			wroteUnit = true
 		}
 		if strings.Contains(c.Script, "/usr/local/bin/acme-router") {
 			wroteWrapper = true
@@ -349,8 +381,8 @@ func TestSetupCreatesArtifactsAndDropInsByInstance(t *testing.T) {
 			createdEnv = true
 		}
 	}
-	if !hasArtifactsDir || !wroteDropIn || !wroteWrapper || !createdEnv {
-		t.Errorf("artifacts=%v dropIn=%v wrapper=%v env=%v", hasArtifactsDir, wroteDropIn, wroteWrapper, createdEnv)
+	if !hasArtifactsDir || !wroteUnit || !wroteWrapper || !createdEnv {
+		t.Errorf("artifacts=%v unit=%v wrapper=%v env=%v", hasArtifactsDir, wroteUnit, wroteWrapper, createdEnv)
 	}
 }
 
@@ -378,7 +410,7 @@ func TestDeployManyBuildsOnceAndFailsFast(t *testing.T) {
 				if strings.Contains(script, "systemctl reload") {
 					seenHosts = append(seenHosts, host.Addr)
 				}
-				if strings.Contains(script, "acme-router@all.service") {
+				if strings.Contains(script, "acme-router.service") {
 					sawAcmeUnit = true
 				}
 				if strings.Contains(script, "--help") {
@@ -483,7 +515,6 @@ func TestDeployMultiRoleContentDedupConfigCheckAllAndPruneNumeric(t *testing.T) 
 	var configCheckHosts []string
 	var migrateCount int
 	var switchOrder []string
-	var disabledUnits []string
 	var wroteManifests int
 
 	runner := &fakeRunner{
@@ -529,15 +560,6 @@ func TestDeployMultiRoleContentDedupConfigCheckAllAndPruneNumeric(t *testing.T) 
 				mu.Lock()
 				migrateCount++
 				mu.Unlock()
-			case strings.Contains(script, "systemctl list-units"):
-				if host.Addr == "web-1" {
-					return "blog@all.service\nblog@http.service\n", "", nil
-				}
-				return "", "", nil
-			case strings.HasPrefix(script, "sudo systemctl disable --now "):
-				mu.Lock()
-				disabledUnits = append(disabledUnits, host.Addr+":"+script)
-				mu.Unlock()
 			case strings.Contains(script, "systemctl reload"):
 				mu.Lock()
 				switchOrder = append(switchOrder, host.Addr)
@@ -574,9 +596,6 @@ func TestDeployMultiRoleContentDedupConfigCheckAllAndPruneNumeric(t *testing.T) 
 	}
 	if !slices.Equal(switchOrder, []string{"worker-1", "web-1", "web-2"}) {
 		t.Errorf("switchOrder = %v, want [worker-1 web-1 web-2]", switchOrder)
-	}
-	if len(disabledUnits) != 1 || !strings.Contains(disabledUnits[0], "blog@all.service") {
-		t.Errorf("disabledUnits = %v", disabledUnits)
 	}
 	gz, err := gzip.NewReader(bytes.NewReader(uploadedTar))
 	if err != nil {
@@ -673,9 +692,9 @@ func TestDeployNoOpAndUnitRestart(t *testing.T) {
 			switch {
 			case strings.Contains(script, "/opt/blog/current/manifest.json"):
 				return string(manifestJSON) + "\n", "", nil
-			case strings.Contains(script, "/etc/systemd/system/blog@.service") && strings.Contains(script, "echo diff"):
+			case strings.Contains(script, "/etc/systemd/system/blog.service") && strings.Contains(script, "echo diff"):
 				return "diff\n", "", nil
-			case strings.Contains(script, "/etc/systemd/system/blog@.service") && strings.Contains(script, "echo updated"):
+			case strings.Contains(script, "/etc/systemd/system/blog.service") && strings.Contains(script, "echo updated"):
 				return "updated\n", "", nil
 			case strings.Contains(script, "if test -x '/opt/blog/artifacts/"):
 				return "hit\n", "", nil
@@ -957,9 +976,9 @@ func TestStatusLogsAndMaintenanceWithCustomInstance(t *testing.T) {
 		onRun: func(host deploy.Host, script string, _ []byte) (string, string, error) {
 			switch {
 			case strings.Contains(script, "systemctl show -p ActiveState"):
-				return "---manifest\n{\"release_id\":12,\"version\":\"v1.2.0\",\"config_sha256\":\"abcdef012345\"}\n---unit=acme-router@http.service\nActiveState=active\nSubState=running\nStatusText=\nActiveEnterTimestamp=Sun 2026-11-22\n", "", nil
+				return "---manifest\n{\"release_id\":12,\"version\":\"v1.2.0\",\"config_sha256\":\"abcdef012345\"}\n---unit\nActiveState=active\nSubState=running\nStatusText=\nActiveEnterTimestamp=Sun 2026-11-22\n", "", nil
 			case strings.Contains(script, "journalctl"):
-				if strings.Contains(script, "'acme-router@*'") {
+				if strings.Contains(script, "'acme-router.service'") {
 					sawInstanceJournal.Store(true)
 				}
 				return "INF ok on " + host.Addr + "\nERR boom on " + host.Addr + "\n", "", nil
@@ -969,7 +988,8 @@ func TestStatusLogsAndMaintenanceWithCustomInstance(t *testing.T) {
 	}
 
 	st, err := deploy.CollectStatus(context.Background(), runner, target, "http", "")
-	if err != nil || len(st.Hosts) != 2 || st.Instance != "acme-router" || st.Hosts[0].ReleaseID != 12 {
+	if err != nil || len(st.Hosts) != 2 || st.Instance != "acme-router" || st.Hosts[0].ReleaseID != 12 ||
+		st.Hosts[0].Unit != "acme-router.service" || st.Hosts[0].ActiveState != "active" {
 		t.Fatalf("CollectStatus: st=%+v err=%v", st, err)
 	}
 	var table bytes.Buffer

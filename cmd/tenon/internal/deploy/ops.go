@@ -274,26 +274,21 @@ type StatusReport struct {
 	Hosts    []HostStatus `json:"hosts"`    // 各主机状态
 }
 
-// HostStatus 是单台主机的发布版本与服务状态。
+// HostStatus 是单台主机的发布版本与单个 systemd unit 服务状态。
 type HostStatus struct {
-	Addr         string       `json:"addr"`                    // 主机地址
-	Roles        []string     `json:"roles"`                   // 承担的角色
-	Parts        []string     `json:"parts"`                   // 期望的 parts
-	ReleaseID    int          `json:"release_id,omitempty"`    // 当前发布序号
-	Version      string       `json:"version,omitempty"`       // 当前构建版本（如 v1.2.0）
-	Commit       string       `json:"commit,omitempty"`        // 当前提交号
-	ConfigSHA256 string       `json:"config_sha256,omitempty"` // 当前配置内容摘要
-	Release      string       `json:"release"`                 // 综合摘要（如 #42 (v1.2.0)，未部署时为 none）
-	Units        []UnitStatus `json:"units"`                   // 各 systemd unit 状态
-}
-
-// UnitStatus 是单个 systemd unit 的状态摘要。
-type UnitStatus struct {
-	Unit        string `json:"unit"`                  // unit 名，例如 acme-router@http.service
-	ActiveState string `json:"active_state"`          // active / inactive / failed
-	SubState    string `json:"sub_state"`             // running / dead / failed
-	StatusText  string `json:"status_text,omitempty"` // systemd StatusText（升级失败时包含原因）
-	Since       string `json:"since,omitempty"`       // ActiveEnterTimestamp
+	Addr         string   `json:"addr"`                    // 主机地址
+	Role         string   `json:"role,omitempty"`          // 承担的角色
+	Parts        []string `json:"parts,omitempty"`         // 运行的服务部分；为空表示完整 serve
+	ReleaseID    int      `json:"release_id,omitempty"`    // 当前发布序号
+	Version      string   `json:"version,omitempty"`       // 当前构建版本（如 v1.2.0）
+	Commit       string   `json:"commit,omitempty"`        // 当前提交号
+	ConfigSHA256 string   `json:"config_sha256,omitempty"` // 当前配置内容摘要
+	Release      string   `json:"release"`                 // 综合摘要（如 #42 (v1.2.0)，未部署时为 none）
+	Unit         string   `json:"unit"`                    // systemd unit 名，例如 acme-router.service
+	ActiveState  string   `json:"active_state"`            // active / inactive / failed
+	SubState     string   `json:"sub_state"`               // running / dead / failed
+	StatusText   string   `json:"status_text,omitempty"`   // systemd StatusText（升级失败时包含原因）
+	Since        string   `json:"since,omitempty"`         // ActiveEnterTimestamp
 }
 
 // CollectStatus 并发查询筛选后各主机的当前发布清单与 systemd unit 状态。
@@ -303,6 +298,7 @@ func CollectStatus(ctx context.Context, r Runner, t Target, roleFilter, hostFilt
 		return nil, err
 	}
 	manifestPath := path.Join(t.Dir, "current", "manifest.json")
+	unit := UnitName(t.Instance)
 	results := make([]HostStatus, len(hosts))
 	g, gctx := errgroup.WithContext(ctx)
 	for i, h := range hosts {
@@ -310,16 +306,13 @@ func CollectStatus(ctx context.Context, r Runner, t Target, roleFilter, hostFilt
 			var script strings.Builder
 			fmt.Fprintf(&script, "echo \"---manifest\"\nif test -f %s; then cat %s; echo \"\"; fi\n",
 				shellQuote(manifestPath), shellQuote(manifestPath))
-			for _, part := range h.Parts {
-				unit := UnitName(t.Instance, part)
-				fmt.Fprintf(&script, "echo \"---unit=%s\"\nsystemctl show -p ActiveState -p SubState -p StatusText -p ActiveEnterTimestamp %s\n",
-					unit, shellQuote(unit))
-			}
+			fmt.Fprintf(&script, "echo \"---unit\"\nsystemctl show -p ActiveState -p SubState -p StatusText -p ActiveEnterTimestamp %s\n",
+				shellQuote(unit))
 			raw, err := RunCapture(gctx, r, h, script.String())
 			if err != nil {
 				return fmt.Errorf("[%s] 查询状态失败: %w", h.Addr, err)
 			}
-			results[i] = parseHostStatus(h, raw)
+			results[i] = parseHostStatus(h, unit, raw)
 			return nil
 		})
 	}
@@ -330,22 +323,20 @@ func CollectStatus(ctx context.Context, r Runner, t Target, roleFilter, hostFilt
 }
 
 // parseHostStatus 解析单台主机状态查询脚本的输出。
-func parseHostStatus(h Host, raw string) HostStatus {
+func parseHostStatus(h Host, unit, raw string) HostStatus {
 	hs := HostStatus{
 		Addr:    h.Addr,
-		Roles:   h.Roles,
+		Role:    h.Role,
 		Parts:   h.Parts,
 		Release: "none",
-		Units:   []UnitStatus{},
+		Unit:    unit,
 	}
-	inManifest := false
+	section := ""
 	var manifestBuf strings.Builder
-	var cur *UnitStatus
 	flushManifest := func() {
-		if !inManifest {
+		if section != "manifest" {
 			return
 		}
-		inManifest = false
 		text := strings.TrimSpace(manifestBuf.String())
 		if text == "" {
 			return
@@ -361,30 +352,31 @@ func parseHostStatus(h Host, raw string) HostStatus {
 	}
 	for line := range strings.Lines(raw) {
 		trimmed := strings.TrimRight(line, "\r\n")
-		switch {
-		case trimmed == "---manifest":
-			inManifest = true
-			cur = nil
-		case strings.HasPrefix(trimmed, "---unit="):
+		switch trimmed {
+		case "---manifest":
+			section = "manifest"
+		case "---unit":
 			flushManifest()
-			hs.Units = append(hs.Units, UnitStatus{Unit: strings.TrimPrefix(trimmed, "---unit=")})
-			cur = &hs.Units[len(hs.Units)-1]
-		case inManifest:
-			manifestBuf.WriteString(line)
-		case cur != nil:
-			k, v, ok := strings.Cut(trimmed, "=")
-			if !ok {
-				continue
-			}
-			switch k {
-			case "ActiveState":
-				cur.ActiveState = v
-			case "SubState":
-				cur.SubState = v
-			case "StatusText":
-				cur.StatusText = v
-			case "ActiveEnterTimestamp":
-				cur.Since = v
+			section = "unit"
+		default:
+			switch section {
+			case "manifest":
+				manifestBuf.WriteString(line)
+			case "unit":
+				k, v, ok := strings.Cut(trimmed, "=")
+				if !ok {
+					continue
+				}
+				switch k {
+				case "ActiveState":
+					hs.ActiveState = v
+				case "SubState":
+					hs.SubState = v
+				case "StatusText":
+					hs.StatusText = v
+				case "ActiveEnterTimestamp":
+					hs.Since = v
+				}
 			}
 		}
 	}
@@ -392,7 +384,7 @@ func parseHostStatus(h Host, raw string) HostStatus {
 	return hs
 }
 
-// FormatStatus 将集群状态格式化为对齐的表格输出到 out。
+// FormatStatus 将集群状态格式化为对齐的表格输出到 out（每台主机一行）。
 func FormatStatus(out io.Writer, report *StatusReport) {
 	if report.Instance != "" && report.Instance != report.App {
 		fmt.Fprintf(out, "目标: %s (实例: %s, 产物: %s)\n", report.Target, report.Instance, report.App)
@@ -400,9 +392,12 @@ func FormatStatus(out io.Writer, report *StatusReport) {
 		fmt.Fprintf(out, "目标: %s (实例: %s)\n", report.Target, report.App)
 	}
 	tw := tabwriter.NewWriter(out, 0, 2, 2, ' ', 0)
-	fmt.Fprintln(tw, "HOST\tROLES\tRELEASE\tVERSION\tCONFIG\tUNIT\tSTATE\tSTATUS")
+	fmt.Fprintln(tw, "HOST\tROLE\tRELEASE\tVERSION\tCONFIG\tUNIT\tSTATE\tSTATUS")
 	for _, h := range report.Hosts {
-		roles := strings.Join(h.Roles, ",")
+		roleCol := h.Role
+		if roleCol == "" {
+			roleCol = "-"
+		}
 		relCol := "-"
 		if h.ReleaseID > 0 {
 			relCol = fmt.Sprintf("#%d", h.ReleaseID)
@@ -415,25 +410,15 @@ func FormatStatus(out io.Writer, report *StatusReport) {
 		if h.ConfigSHA256 != "" {
 			cfgCol = ShortSHA(h.ConfigSHA256)
 		}
-		if len(h.Units) == 0 {
-			fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t-\t-\t-\n", h.Addr, roles, relCol, verCol, cfgCol)
-			continue
+		state := h.ActiveState
+		if h.SubState != "" {
+			state += " (" + h.SubState + ")"
 		}
-		for i, u := range h.Units {
-			hostCol, roleCol, rCol, vCol, cCol := h.Addr, roles, relCol, verCol, cfgCol
-			if i > 0 {
-				hostCol, roleCol, rCol, vCol, cCol = "", "", "", "", ""
-			}
-			state := u.ActiveState
-			if u.SubState != "" {
-				state += " (" + u.SubState + ")"
-			}
-			note := u.StatusText
-			if note == "" {
-				note = u.Since
-			}
-			fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n", hostCol, roleCol, rCol, vCol, cCol, u.Unit, state, note)
+		note := h.StatusText
+		if note == "" {
+			note = h.Since
 		}
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n", h.Addr, roleCol, relCol, verCol, cfgCol, h.Unit, state, note)
 	}
 	_ = tw.Flush()
 }
@@ -442,7 +427,6 @@ func FormatStatus(out io.Writer, report *StatusReport) {
 type LogsOptions struct {
 	Role     string // 按角色筛选主机，留空表示全部角色
 	Host     string // 指定主机，留空时并发聚合全部匹配主机的日志
-	Part     string // 指定服务部分（如 http）；留空时匹配全部 <instance>@*
 	Lines    int    // 每台主机返回最近多少行，默认 100
 	Since    string // journalctl --since 参数（例如 10m、1h、"2026-11-22 10:00:00"）
 	Contains string // 仅保留包含该子串的日志行（例如 ERR 或 X-Request-ID）
@@ -471,10 +455,7 @@ func buildJournalCmd(t Target, opts LogsOptions, follow bool) string {
 	if lines <= 0 {
 		lines = 100
 	}
-	unit := t.Instance + "@*"
-	if opts.Part != "" {
-		unit = UnitName(t.Instance, opts.Part)
-	}
+	unit := UnitName(t.Instance)
 	prefix := "sudo journalctl"
 	if t.HasObserveUser() {
 		prefix = "journalctl"
@@ -657,13 +638,11 @@ func EnvPush(ctx context.Context, r Runner, t Target, localFile, roleFilter, hos
 		report.Hosts = append(report.Hosts, h.Addr)
 		fmt.Fprintf(out, "[%s] 已更新 %s\n", h.Addr, t.EnvFile)
 		if restart {
-			for _, part := range h.Parts {
-				unit := UnitName(t.Instance, part)
-				if _, err := RunCapture(ctx, r, h, "sudo systemctl restart "+shellQuote(unit)); err != nil {
-					return nil, fmt.Errorf("[%s] 重启 %s 失败: %w", h.Addr, unit, err)
-				}
-				fmt.Fprintf(out, "[%s] 已重启 %s\n", h.Addr, unit)
+			unit := UnitName(t.Instance)
+			if _, err := RunCapture(ctx, r, h, "sudo systemctl restart "+shellQuote(unit)); err != nil {
+				return nil, fmt.Errorf("[%s] 重启 %s 失败: %w", h.Addr, unit, err)
 			}
+			fmt.Fprintf(out, "[%s] 已重启 %s\n", h.Addr, unit)
 		}
 	}
 	if !restart {

@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path"
 	"path/filepath"
@@ -43,7 +44,7 @@ var safeName = regexp.MustCompile(`^[a-z][a-z0-9-]*$`)
 // safeUserName 限制只读观测用户名符合 Linux 系统用户名规范。
 var safeUserName = regexp.MustCompile(`^[a-z_][a-z0-9_-]*$`)
 
-// safeEnvKey 限制角色级 systemd drop-in 环境变量键为标准 POSIX 环境变量名。
+// safeEnvKey 限制写入 systemd unit 的环境变量键为标准 POSIX 环境变量名。
 var safeEnvKey = regexp.MustCompile(`^[A-Z_][A-Z0-9_]*$`)
 
 // AppFile 是 deploy/app.yaml 的顶层结构，描述构建产物信息与各部署实例共享的默认值（进仓库，不含主机和密钥）。
@@ -68,23 +69,26 @@ type TargetDefaults struct {
 
 // TargetFile 是 deploy/targets/<name>/target.yaml 的结构，描述一套独立部署实例的身份、拓扑与运行参数。
 type TargetFile struct {
-	Instance            string          `yaml:"instance"`              // 远端实例名（驱动 systemd unit、用户、目录、二进制和运维命令），留空时默认等于 app
-	Arch                string          `yaml:"arch"`                  // 覆盖默认目标 Linux 架构（amd64、arm64）
-	KeepReleases        int             `yaml:"keep_releases"`         // 覆盖默认保留发布数
-	User                string          `yaml:"user"`                  // SSH 登录用户，留空继承 defaults.user
-	Port                int             `yaml:"port"`                  // SSH 端口，0 继承 defaults.port
-	IdentityFile        string          `yaml:"identity_file"`         // SSH 私钥路径，留空继承 defaults.identity_file
-	ObserveUser         string          `yaml:"observe_user"`          // 可选：只读观测 SSH 用户，留空继承 defaults.observe_user，仍为空时沿用 user
-	ObserveIdentityFile string          `yaml:"observe_identity_file"` // 可选：只读观测 SSH 私钥路径，留空继承 defaults.observe_identity_file
-	ServiceUser         string          `yaml:"service_user"`          // 运行应用的 Linux 系统用户，默认与 instance 相同
-	Dir                 string          `yaml:"dir"`                   // 远端部署目录，默认 /opt/<instance>
-	EnvFile             string          `yaml:"env_file"`              // 可选：远端环境变量文件路径；显式填写时严格要求存在，省略时默认 /etc/<instance>/env（systemd 允许缺失）
-	ConfigDir           string          `yaml:"config_dir"`            // 要同步的本地配置目录（相对于 target.yaml 所在目录），与 config_files 互斥
-	ConfigFiles         []string        `yaml:"config_files"`          // 按顺序叠加加载的本地配置文件列表（相对于 target.yaml 所在目录）；留空时自动识别同目录 config.yaml
-	MaintenanceFile     string          `yaml:"maintenance_file"`      // 反向代理维护页标记文件路径，可选
-	MigrateHost         string          `yaml:"migrate_host"`          // 执行预检与数据库迁移的主机地址，可选
-	Hosts               []string        `yaml:"hosts"`                 // 单机或同构简写：所有主机运行 all
-	Roles               map[string]Role `yaml:"roles"`                 // 多服务角色拓扑：键为角色名（如 http、worker、scheduler）
+	Instance            string            `yaml:"instance"`              // 远端实例名（驱动 systemd unit、用户、目录、二进制和运维命令），留空时默认等于 app
+	Arch                string            `yaml:"arch"`                  // 覆盖默认目标 Linux 架构（amd64、arm64）
+	KeepReleases        int               `yaml:"keep_releases"`         // 覆盖默认保留发布数
+	User                string            `yaml:"user"`                  // SSH 登录用户，留空继承 defaults.user
+	Port                int               `yaml:"port"`                  // SSH 端口，0 继承 defaults.port
+	IdentityFile        string            `yaml:"identity_file"`         // SSH 私钥路径，留空继承 defaults.identity_file
+	ObserveUser         string            `yaml:"observe_user"`          // 可选：只读观测 SSH 用户，留空继承 defaults.observe_user，仍为空时沿用 user
+	ObserveIdentityFile string            `yaml:"observe_identity_file"` // 可选：只读观测 SSH 私钥路径，留空继承 defaults.observe_identity_file
+	ServiceUser         string            `yaml:"service_user"`          // 运行应用的 Linux 系统用户，默认与 instance 相同
+	Dir                 string            `yaml:"dir"`                   // 远端部署目录，默认 /opt/<instance>
+	EnvFile             string            `yaml:"env_file"`              // 可选：远端环境变量文件路径；显式填写时严格要求存在，省略时默认 /etc/<instance>/env（systemd 允许缺失）
+	ConfigDir           string            `yaml:"config_dir"`            // 要同步的本地配置目录（相对于 target.yaml 所在目录），与 config_files 互斥
+	ConfigFiles         []string          `yaml:"config_files"`          // 按顺序叠加加载的本地配置文件列表（相对于 target.yaml 所在目录）；留空时自动识别同目录 config.yaml
+	MaintenanceFile     string            `yaml:"maintenance_file"`      // 反向代理维护页标记文件路径，可选
+	MigrateHost         string            `yaml:"migrate_host"`          // 执行预检与数据库迁移的主机地址，可选
+	MaxParallel         int               `yaml:"max_parallel"`          // 默认每批并发滚动的主机数（hosts 模式直接使用，roles 模式可按角色覆盖），默认 1
+	StopTimeout         string            `yaml:"stop_timeout"`          // 默认 systemd TimeoutStopSec 覆盖值（例如 120s），可按角色覆盖
+	Env                 map[string]string `yaml:"env"`                   // 默认非密钥环境变量，写入各主机 systemd unit（roles 模式按角色叠加覆盖）
+	Hosts               []string          `yaml:"hosts"`                 // 同构集群或单机主机列表：每台运行完整 serve（不含 Standalone 部分）
+	Roles               map[string]Role   `yaml:"roles"`                 // 按服务器拆分的角色拓扑：每台主机只属于一个角色并运行单个进程
 }
 
 // LoadOptions 控制部署配置的读取位置与默认产物名。
@@ -95,38 +99,29 @@ type LoadOptions struct {
 }
 
 // Role 定义一个服务角色运行哪些 serve 部分、落在哪些主机上，以及该角色专用的滚动和 systemd 参数。
+// 每台主机只属于一个角色并运行单个进程，参数直接写入该主机的 systemd unit。
 type Role struct {
-	Parts       []string          `yaml:"parts" json:"parts"`                         // 该角色运行的 serve 部分名，省略时默认为 [角色名]
-	Hosts       []string          `yaml:"hosts" json:"hosts"`                         // 承担该角色的主机地址列表
-	MaxParallel int               `yaml:"max_parallel" json:"max_parallel,omitempty"` // 金丝雀之后每批并发滚动的主机数，默认 1
+	Parts       []string          `yaml:"parts" json:"parts"`                         // 该角色在单个进程中运行的 serve 部分列表，省略时默认为 [角色名]
+	Hosts       []string          `yaml:"hosts" json:"hosts"`                         // 承担该角色的主机地址列表（不可与其他角色重叠）
+	MaxParallel int               `yaml:"max_parallel" json:"max_parallel,omitempty"` // 金丝雀之后每批并发滚动的主机数，默认继承顶层或为 1
 	StopTimeout string            `yaml:"stop_timeout" json:"stop_timeout,omitempty"` // systemd TimeoutStopSec 覆盖值（例如 120s）
-	Env         map[string]string `yaml:"env" json:"env,omitempty"`                   // 角色级非密钥环境变量，写入 systemd drop-in
+	Env         map[string]string `yaml:"env" json:"env,omitempty"`                   // 角色级非密钥环境变量，写入 systemd unit
 }
 
-// PartDropIn 是单个服务部分（如 worker）需要写入 systemd drop-in 的覆盖配置。
-type PartDropIn struct {
-	StopTimeout string            `json:"stop_timeout,omitempty"` // TimeoutStopSec 覆盖值
-	Env         map[string]string `json:"env,omitempty"`          // 附加环境变量
-}
-
-// Empty 报告该 drop-in 是否为空（无需生成 override.conf）。
-func (d PartDropIn) Empty() bool {
-	return d.StopTimeout == "" && len(d.Env) == 0
-}
-
-// Host 是一台去重合并后的目标主机：当同一台主机出现在多个角色下时，它的角色与 parts 会自动归并。
+// Host 是一台目标主机：一机只属于一个角色、只运行单个 <instance>.service 进程。
 type Host struct {
-	Addr        string                `json:"addr"`         // 主机地址或 ~/.ssh/config 中的别名
-	Roles       []string              `json:"roles"`        // 该主机承担的角色名列表
-	Parts       []string              `json:"parts"`        // 该主机期望运行的 serve 部分列表
-	DropIns     map[string]PartDropIn `json:"-"`            // 各 part 对应的 systemd drop-in 覆盖项
-	MaxParallel int                   `json:"max_parallel"` // 该主机所在角色允许的批次并发度
-	Migrate     bool                  `json:"migrate"`      // 是否为执行预检与数据库迁移的主节点
+	Addr        string            `json:"addr"`                   // 主机地址或 ~/.ssh/config 中的别名
+	Role        string            `json:"role,omitempty"`         // 该主机承担的角色名（同构 hosts 写法为空）
+	Parts       []string          `json:"parts,omitempty"`        // 该主机在单个进程中运行的服务部分；为空时运行完整 serve
+	MaxParallel int               `json:"max_parallel"`           // 该主机所在分组允许的批次并发度
+	StopTimeout string            `json:"stop_timeout,omitempty"` // systemd TimeoutStopSec 覆盖值，空表示使用默认 45s
+	Env         map[string]string `json:"-"`                      // 写入该主机 systemd unit 的非密钥环境变量
+	Migrate     bool              `json:"migrate"`                // 是否为执行预检与数据库迁移的主节点
 }
 
-// HasHTTP 报告该主机是否运行入口 HTTP 服务（all 或 http）。
+// HasHTTP 报告该主机是否运行入口 HTTP 服务（完整 serve 或包含 http 部分）。
 func (h Host) HasHTTP() bool {
-	return slices.Contains(h.Parts, "all") || slices.Contains(h.Parts, "http")
+	return len(h.Parts) == 0 || slices.Contains(h.Parts, "http")
 }
 
 // Wave 描述滚动发布中的一个波次。
@@ -164,8 +159,8 @@ type Target struct {
 	ConfigDir           string          `json:"config_dir,omitempty"`   // 本地配置目录（未配置 config_files 时生效）
 	ConfigFiles         []ConfigFile    `json:"config_files,omitempty"` // 按顺序叠加加载的配置文件清单
 	MaintenanceFile     string          `json:"maintenance_file"`       // 维护页标记文件路径
-	Roles               map[string]Role `json:"roles"`                  // 标准化后的角色拓扑
-	Hosts               []Host          `json:"hosts"`                  // 按主机去重归并后的主机列表
+	Roles               map[string]Role `json:"roles,omitempty"`        // 标准化后的角色拓扑（同构 hosts 写法为空）
+	Hosts               []Host          `json:"hosts"`                  // 目标主机列表（一机一角色、一机一进程）
 	MigrateHostIndex    int             `json:"-"`                      // 主迁移节点在 Hosts 中的下标
 }
 
@@ -227,20 +222,17 @@ func (t Target) MigrateHost() Host {
 
 // FilterHosts 按角色 role 和主机地址 addr 筛选目标主机；都为空时返回全部主机。
 func (t Target) FilterHosts(role, addr string) ([]Host, error) {
-	var allowed map[string]bool
 	if role != "" {
-		r, ok := t.Roles[role]
-		if !ok {
-			return nil, fmt.Errorf("deploy: role %q not found in target %q (available: %s)", role, t.Name, strings.Join(sortedRoleNames(t.Roles), ", "))
+		if len(t.Roles) == 0 {
+			return nil, fmt.Errorf("deploy: target %q has no roles configured", t.Name)
 		}
-		allowed = make(map[string]bool, len(r.Hosts))
-		for _, a := range r.Hosts {
-			allowed[a] = true
+		if _, ok := t.Roles[role]; !ok {
+			return nil, fmt.Errorf("deploy: role %q not found in target %q (available: %s)", role, t.Name, strings.Join(sortedRoleNames(t.Roles), ", "))
 		}
 	}
 	var out []Host
 	for _, h := range t.Hosts {
-		if allowed != nil && !allowed[h.Addr] {
+		if role != "" && h.Role != role {
 			continue
 		}
 		if addr != "" && h.Addr != addr {
@@ -254,7 +246,7 @@ func (t Target) FilterHosts(role, addr string) ([]Host, error) {
 	return out, nil
 }
 
-// HTTPHosts 返回运行入口 HTTP 服务（all 或 http）的主机列表；若均无入口服务则返回全部主机。
+// HTTPHosts 返回运行入口 HTTP 服务的主机列表；若均无入口服务则返回全部主机。
 func (t Target) HTTPHosts() []Host {
 	var out []Host
 	for _, h := range t.Hosts {
@@ -269,7 +261,7 @@ func (t Target) HTTPHosts() []Host {
 }
 
 // RolloutWaves 返回按安全顺序划分的发布波次：
-// 先升级纯后端节点（rpc/worker/scheduler 等），再升级入口节点（http/all）；
+// 先升级纯后端节点（rpc/worker/scheduler 等），再升级入口节点（完整 serve 或含 http）；
 // 每一类超过 1 台时先单独切换首台作为金丝雀，其余再按 max_parallel 分批并发切换。
 func (t Target) RolloutWaves() []Wave {
 	var backend, ingress []Host
@@ -342,8 +334,8 @@ type TargetTopology struct {
 	ConfigFiles     []string        `json:"config_files,omitempty"`     // 按顺序叠加加载的配置文件列表
 	MigrateHost     string          `json:"migrate_host"`               // 主迁移节点
 	MaintenanceFile string          `json:"maintenance_file,omitempty"` // 维护页标记文件路径
-	Roles           map[string]Role `json:"roles"`                      // 角色定义
-	Hosts           []Host          `json:"hosts"`                      // 去重归并后的主机列表
+	Roles           map[string]Role `json:"roles,omitempty"`            // 角色定义
+	Hosts           []Host          `json:"hosts"`                      // 主机列表（一机一角色、一机一进程）
 	Waves           []Wave          `json:"waves"`                      // 滚动发布波次
 }
 
@@ -713,17 +705,31 @@ func BuildTarget(af AppFile, appDir, defaultApp, targetName string, tf TargetFil
 	if len(tf.Hosts) > 0 && len(tf.Roles) > 0 {
 		return Target{}, fmt.Errorf("deploy: target %q cannot set both hosts and roles", targetName)
 	}
-	rawRoles := tf.Roles
-	if len(tf.Hosts) > 0 {
-		rawRoles = map[string]Role{
-			"all": {Parts: []string{"all"}, Hosts: tf.Hosts, MaxParallel: 1},
-		}
-	}
-	if len(rawRoles) == 0 {
+	if len(tf.Hosts) == 0 && len(tf.Roles) == 0 {
 		return Target{}, fmt.Errorf("deploy: target %q must configure hosts or roles", targetName)
 	}
+	if tf.MaxParallel < 0 {
+		return Target{}, fmt.Errorf("deploy: target %q max_parallel must be >= 1", targetName)
+	}
+	baseMaxParallel := tf.MaxParallel
+	if baseMaxParallel == 0 {
+		baseMaxParallel = 1
+	}
+	baseStopTimeout, err := validateStopTimeout(fmt.Sprintf("target %q", targetName), tf.StopTimeout)
+	if err != nil {
+		return Target{}, err
+	}
+	if err := validateEnv(fmt.Sprintf("target %q", targetName), tf.Env); err != nil {
+		return Target{}, err
+	}
 
-	roles, hosts, err := normalizeRoles(targetName, rawRoles)
+	var roles map[string]Role
+	var hosts []Host
+	if len(tf.Hosts) > 0 {
+		hosts, err = normalizeHosts(targetName, tf.Hosts, baseMaxParallel, baseStopTimeout, tf.Env)
+	} else {
+		roles, hosts, err = normalizeRoles(targetName, tf.Roles, baseMaxParallel, baseStopTimeout, tf.Env)
+	}
 	if err != nil {
 		return Target{}, err
 	}
@@ -812,12 +818,57 @@ func normalizeAppMeta(af AppFile, defaultApp string) (app, repo, arch string, ke
 	return app, repo, arch, keep, nil
 }
 
-// normalizeRoles 校验角色配置并按主机地址归并去重，同时合并各 part 的 systemd drop-in 覆盖项。
-func normalizeRoles(targetName string, raw map[string]Role) (map[string]Role, []Host, error) {
+// validateStopTimeout 校验并规范化 systemd TimeoutStopSec 覆盖值。
+func validateStopTimeout(scope, raw string) (string, error) {
+	v := strings.TrimSpace(raw)
+	if strings.ContainsAny(v, " \t\r\n\x00") {
+		return "", fmt.Errorf("deploy: %s stop_timeout %q is invalid", scope, v)
+	}
+	return v, nil
+}
+
+// validateEnv 校验 systemd 环境变量键值对的合法性。
+func validateEnv(scope string, env map[string]string) error {
+	for k, v := range env {
+		if !safeEnvKey.MatchString(k) {
+			return fmt.Errorf("deploy: %s env key %q must match %s", scope, k, safeEnvKey)
+		}
+		if strings.ContainsAny(v, "\r\n\x00") {
+			return fmt.Errorf("deploy: %s env %q contains invalid control characters", scope, k)
+		}
+	}
+	return nil
+}
+
+// normalizeHosts 校验同构 hosts 列表并生成无角色限制的 Host 切片（每台主机运行完整 serve）。
+func normalizeHosts(targetName string, raw []string, maxParallel int, stopTimeout string, env map[string]string) ([]Host, error) {
+	hosts := make([]Host, 0, len(raw))
+	seen := make(map[string]bool, len(raw))
+	for _, addr := range raw {
+		addr = strings.TrimSpace(addr)
+		if addr == "" || strings.ContainsAny(addr, " \t\r\n\x00") {
+			return nil, fmt.Errorf("deploy: target %q host %q is invalid", targetName, addr)
+		}
+		if seen[addr] {
+			return nil, fmt.Errorf("deploy: target %q has duplicate host %q", targetName, addr)
+		}
+		seen[addr] = true
+		hosts = append(hosts, Host{
+			Addr:        addr,
+			MaxParallel: maxParallel,
+			StopTimeout: stopTimeout,
+			Env:         maps.Clone(env),
+		})
+	}
+	return hosts, nil
+}
+
+// normalizeRoles 校验按服务器拆分的多角色拓扑；同一台主机只能归属一个角色并运行单个进程。
+func normalizeRoles(targetName string, raw map[string]Role, baseMaxParallel int, baseStopTimeout string, baseEnv map[string]string) (map[string]Role, []Host, error) {
 	roleNames := sortedRoleNames(raw)
 	roles := make(map[string]Role, len(raw))
-	hostOrder := make([]string, 0)
-	byAddr := make(map[string]*Host)
+	hosts := make([]Host, 0)
+	hostRole := make(map[string]string)
 
 	for _, rname := range roleNames {
 		if !safeName.MatchString(rname) {
@@ -830,89 +881,71 @@ func normalizeRoles(targetName string, raw map[string]Role) (map[string]Role, []
 		if len(r.Parts) == 0 {
 			r.Parts = []string{rname}
 		}
+		seenParts := make(map[string]bool, len(r.Parts))
+		cleanParts := make([]string, 0, len(r.Parts))
 		for _, p := range r.Parts {
+			p = strings.TrimSpace(p)
 			if !safeName.MatchString(p) {
 				return nil, nil, fmt.Errorf("deploy: role %q part %q must match %s", rname, p, safeName)
 			}
+			if seenParts[p] {
+				return nil, nil, fmt.Errorf("deploy: role %q has duplicate part %q", rname, p)
+			}
+			seenParts[p] = true
+			cleanParts = append(cleanParts, p)
 		}
-		if r.MaxParallel == 0 {
-			r.MaxParallel = 1
-		}
-		if r.MaxParallel < 1 {
+		r.Parts = cleanParts
+		if r.MaxParallel < 0 {
 			return nil, nil, fmt.Errorf("deploy: role %q max_parallel must be >= 1", rname)
 		}
-		r.StopTimeout = strings.TrimSpace(r.StopTimeout)
-		if strings.ContainsAny(r.StopTimeout, " \t\r\n\x00") {
-			return nil, nil, fmt.Errorf("deploy: role %q stop_timeout %q is invalid", rname, r.StopTimeout)
+		if r.MaxParallel == 0 {
+			r.MaxParallel = baseMaxParallel
 		}
-		for k, v := range r.Env {
-			if !safeEnvKey.MatchString(k) {
-				return nil, nil, fmt.Errorf("deploy: role %q env key %q must match %s", rname, k, safeEnvKey)
-			}
-			if strings.ContainsAny(v, "\r\n\x00") {
-				return nil, nil, fmt.Errorf("deploy: role %q env %q contains invalid control characters", rname, k)
-			}
+		stopTimeout, err := validateStopTimeout(fmt.Sprintf("role %q", rname), r.StopTimeout)
+		if err != nil {
+			return nil, nil, err
 		}
+		r.StopTimeout = stopTimeout
+		if err := validateEnv(fmt.Sprintf("role %q", rname), r.Env); err != nil {
+			return nil, nil, err
+		}
+		hostStopTimeout := r.StopTimeout
+		if hostStopTimeout == "" {
+			hostStopTimeout = baseStopTimeout
+		}
+		hostEnv := maps.Clone(baseEnv)
+		if len(r.Env) > 0 {
+			if hostEnv == nil {
+				hostEnv = make(map[string]string, len(r.Env))
+			}
+			maps.Copy(hostEnv, r.Env)
+		}
+
 		cleanHosts := make([]string, 0, len(r.Hosts))
-		seenInRole := make(map[string]bool, len(r.Hosts))
 		for _, addr := range r.Hosts {
 			addr = strings.TrimSpace(addr)
 			if addr == "" || strings.ContainsAny(addr, " \t\r\n\x00") {
 				return nil, nil, fmt.Errorf("deploy: role %q host %q is invalid", rname, addr)
 			}
-			if seenInRole[addr] {
-				return nil, nil, fmt.Errorf("deploy: role %q has duplicate host %q", rname, addr)
+			if prev, exists := hostRole[addr]; exists {
+				if prev == rname {
+					return nil, nil, fmt.Errorf("deploy: role %q has duplicate host %q", rname, addr)
+				}
+				return nil, nil, fmt.Errorf("deploy: target %q host %q appears in multiple roles (%s, %s); each host runs one process", targetName, addr, prev, rname)
 			}
-			seenInRole[addr] = true
+			hostRole[addr] = rname
 			cleanHosts = append(cleanHosts, addr)
-
-			h, ok := byAddr[addr]
-			if !ok {
-				h = &Host{
-					Addr:        addr,
-					DropIns:     map[string]PartDropIn{},
-					MaxParallel: r.MaxParallel,
-				}
-				byAddr[addr] = h
-				hostOrder = append(hostOrder, addr)
-			} else if r.MaxParallel < h.MaxParallel {
-				h.MaxParallel = r.MaxParallel
-			}
-			h.Roles = append(h.Roles, rname)
-			for _, p := range r.Parts {
-				if !slices.Contains(h.Parts, p) {
-					h.Parts = append(h.Parts, p)
-				}
-				if r.StopTimeout != "" || len(r.Env) > 0 {
-					di := h.DropIns[p]
-					if r.StopTimeout != "" {
-						di.StopTimeout = r.StopTimeout
-					}
-					if len(r.Env) > 0 {
-						if di.Env == nil {
-							di.Env = make(map[string]string, len(r.Env))
-						}
-						for k, v := range r.Env {
-							di.Env[k] = v
-						}
-					}
-					h.DropIns[p] = di
-				}
-			}
+			hosts = append(hosts, Host{
+				Addr:        addr,
+				Role:        rname,
+				Parts:       slices.Clone(r.Parts),
+				MaxParallel: r.MaxParallel,
+				StopTimeout: hostStopTimeout,
+				Env:         maps.Clone(hostEnv),
+			})
 		}
 		r.Hosts = cleanHosts
 		roles[rname] = r
-	}
-
-	hosts := make([]Host, 0, len(hostOrder))
-	for _, addr := range hostOrder {
-		h := byAddr[addr]
-		slices.Sort(h.Roles)
-		slices.Sort(h.Parts)
-		if slices.Contains(h.Parts, "all") && len(h.Parts) > 1 {
-			return nil, nil, fmt.Errorf("deploy: host %q cannot combine part \"all\" with other parts (%s)", addr, strings.Join(h.Parts, ", "))
-		}
-		hosts = append(hosts, *h)
 	}
 	return roles, hosts, nil
 }

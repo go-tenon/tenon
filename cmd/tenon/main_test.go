@@ -489,7 +489,7 @@ func TestDeployStandaloneOpsDirAndMultiTargetDryRun(t *testing.T) {
 	if err := setupCmd.Execute(); err != nil {
 		t.Fatalf("setup dry-run: %v\n%s", err, out.String())
 	}
-	if !strings.Contains(out.String(), `/etc/systemd/system/acme-router@.service`) || !strings.Contains(out.String(), `/usr/local/bin/acme-router`) {
+	if !strings.Contains(out.String(), `/etc/systemd/system/acme-router.service`) || !strings.Contains(out.String(), `/usr/local/bin/acme-router`) {
 		t.Errorf("setup json:\n%s", out.String())
 	}
 }
