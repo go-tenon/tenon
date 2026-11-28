@@ -44,10 +44,12 @@ func TestWriteMessages(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, want := range []string{
+		`import type {} from "@go-tenon/ui/i18n"`,
 		`"zh-CN": {`,
 		`"inbox.empty": "没有会话",`,
 		`"inbox.waiting": { one: "{{.count}} conversation waiting", other: "{{.count}} conversations waiting" },`,
 		"export type MessageId =\n  | \"inbox.empty\"\n  | \"inbox.waiting\"\n",
+		`declare module "@go-tenon/ui/i18n"`,
 	} {
 		if !strings.Contains(string(got), want) {
 			t.Errorf("messages.gen.ts 中没有 %q：\n%s", want, got)
