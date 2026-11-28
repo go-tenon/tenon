@@ -60,7 +60,7 @@ export function createKit(client: Client, options: KitOptions = {}) {
 
 /** 浏览器的语言；服务端渲染时没有。 */
 function browserLanguage(): string | undefined {
-  return typeof navigator === "undefined" ? undefined : navigator.language
+  return typeof window === "undefined" ? undefined : globalThis.navigator?.language
 }
 
 /** 按 language 选择一种语言的值：language 本身，没有时它的主语言，再没有时第一种语言。 */

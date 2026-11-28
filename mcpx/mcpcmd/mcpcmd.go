@@ -50,7 +50,12 @@ func New(srv *mcpx.Server, sub identity.Subject) *cobra.Command {
 			return w.Flush()
 		},
 	}
-	root := &cobra.Command{Use: "mcp", Short: "MCP 服务"}
+	root := &cobra.Command{
+		Use:   "mcp",
+		Short: "MCP 服务",
+		Args:  command.NoArgs,
+		RunE:  func(cmd *cobra.Command, _ []string) error { return cmd.Help() },
+	}
 	root.AddCommand(serve, tools)
 	return command.InGroup(root, command.GroupRun)
 }

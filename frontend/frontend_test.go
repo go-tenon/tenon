@@ -400,3 +400,13 @@ func TestCSPMediaSrc(t *testing.T) {
 		t.Fatalf("csp %q missing %q", got, want)
 	}
 }
+
+func TestInjectTelemetryMultibyteCaseFolding(t *testing.T) {
+	t.Parallel()
+	page := []byte(`<!doctype html><html><head><title>İstanbul</title></HEAD><body></body></html>`)
+	got := string(injectTelemetry(page, `{"service":"app-web"}`))
+	wantMeta := `<meta name="tenon-telemetry" content="{&#34;service&#34;:&#34;app-web&#34;}"></HEAD>`
+	if !strings.Contains(got, wantMeta) {
+		t.Fatalf("unexpected injected HTML: %s", got)
+	}
+}

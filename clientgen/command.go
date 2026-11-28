@@ -36,72 +36,77 @@ func Command(router func() chi.Routes, translations ...fs.FS) *cobra.Command {
 	var gen Options
 	var ts, basePath, defaultLang string
 	var names map[string]string
-	cmd := &cobra.Command{
-		Use:   "client",
-		Short: "生成 Go 或 TypeScript 客户端",
-		Args:  command.NoArgs,
-		RunE: func(cmd *cobra.Command, _ []string) error {
-			if gen.Out == "" && ts == "" {
-				return command.AsExitError(command.ExitUsage, errors.New("--out or --ts is required"))
+	cmd := command.Leaf("client", "生成 Go 或 TypeScript 客户端", func(cmd *cobra.Command) error {
+		if gen.Out == "" && ts == "" {
+			return command.AsExitError(command.ExitUsage, errors.New("--out or --ts is required"))
+		}
+		if gen.Main == "" {
+			if info, ok := debug.ReadBuildInfo(); ok {
+				gen.Main = info.Path
 			}
-			if gen.Main == "" {
-				if info, ok := debug.ReadBuildInfo(); ok {
-					gen.Main = info.Path
-				}
-			}
-			if gen.Main == "" {
-				return command.AsExitError(command.ExitUsage, errors.New("cannot tell the main package; pass --main"))
-			}
-			routes, err := buildRouter(router)
-			if err != nil {
-				return err
-			}
-			if ts != "" {
-				apis := rest.APIs(routes)
-				if basePath != "" {
-					api, err := rest.Lookup(routes, basePath)
-					if err != nil {
-						return command.AsExitError(command.ExitUsage, err)
-					}
-					apis = []*rest.API{api}
-				}
-				dirs, err := TSDirs(apis, names)
+		}
+		if gen.Main == "" {
+			return command.AsExitError(command.ExitUsage, errors.New("cannot tell the main package; pass --main"))
+		}
+		routes, err := BuildRouter(router)
+		if err != nil {
+			return err
+		}
+		if ts != "" {
+			apis := rest.APIs(routes)
+			if basePath != "" {
+				api, err := rest.Lookup(routes, basePath)
 				if err != nil {
 					return command.AsExitError(command.ExitUsage, err)
 				}
-				for i, api := range apis {
-					res, err := GenerateTS(api, TSOptions{Name: dirs[i], DefaultLanguage: defaultLang, Translations: translations, Main: gen.Main, Dir: gen.Dir, Rename: gen.Rename})
-					if err != nil {
-						return err
-					}
-					for _, s := range res.Skipped {
-						fmt.Fprintln(cmd.ErrOrStderr(), "skipped "+s)
-					}
-					for _, w := range res.Warnings {
-						fmt.Fprintln(cmd.ErrOrStderr(), "warning: "+w)
-					}
-					if err := Write(filepath.Join(ts, dirs[i]), res.Files); err != nil {
-						return err
-					}
-				}
+				apis = []*rest.API{api}
 			}
-			if gen.Out == "" {
-				return nil
-			}
-			api, err := rest.Lookup(routes, basePath)
+			dirs, err := TSDirs(apis, names)
 			if err != nil {
 				return command.AsExitError(command.ExitUsage, err)
 			}
-			res, err := Generate(api, gen)
+			codes, templates, err := loadTSInputs(apis, TSOptions{
+				DefaultLanguage: defaultLang,
+				Translations:    translations,
+				Main:            gen.Main,
+				Dir:             gen.Dir,
+				Rename:          gen.Rename,
+			})
 			if err != nil {
 				return err
 			}
-			for _, s := range res.Skipped {
-				fmt.Fprintln(cmd.ErrOrStderr(), "skipped "+s)
+			for i, api := range apis {
+				res, err := generateTSWith(api, TSOptions{Name: dirs[i], DefaultLanguage: defaultLang, Translations: translations, Main: gen.Main, Dir: gen.Dir, Rename: gen.Rename}, codes, templates)
+				if err != nil {
+					return err
+				}
+				for _, s := range res.Skipped {
+					fmt.Fprintln(cmd.ErrOrStderr(), "skipped "+s)
+				}
+				for _, w := range res.Warnings {
+					fmt.Fprintln(cmd.ErrOrStderr(), "warning: "+w)
+				}
+				if err := Write(filepath.Join(ts, dirs[i]), res.Files); err != nil {
+					return err
+				}
 			}
-			return Write(gen.Out, res.Files)
-		},
-	}
+		}
+		if gen.Out == "" {
+			return nil
+		}
+		api, err := rest.Lookup(routes, basePath)
+		if err != nil {
+			return command.AsExitError(command.ExitUsage, err)
+		}
+		res, err := Generate(api, gen)
+		if err != nil {
+			return err
+		}
+		for _, s := range res.Skipped {
+			fmt.Fprintln(cmd.ErrOrStderr(), "skipped "+s)
+		}
+		return Write(gen.Out, res.Files)
+	})
 	cmd.Flags().StringVar(&gen.Out, "out", "", "Go 客户端的输出目录，目录名是根包的包名，例如 ../api")
 	cmd.Flags().StringVar(&ts, "ts", "", "TypeScript 客户端的输出目录，每个 API 一个子目录，例如 packages/client/src")
 	cmd.Flags().StringVar(&defaultLang, "default-language", "", "源语言标签（默认 zh-CN），Go 定义中内联的默认显示文字归入这一语言")
@@ -162,9 +167,9 @@ func renameHint(base string) string {
 	return fmt.Sprintf(`"apis": {%q: {"name": "<name>"}}`, base)
 }
 
-// buildRouter 调用 router 构造离线路由并捕获 panic：rest.Register 等路由校验失败直接返回原信息，
+// BuildRouter 调用 router 构造离线路由并捕获 panic：rest.Register 等路由校验失败直接返回原信息，
 // 其他 panic（常见于构造函数使用了零值依赖）附上明确排查提示和堆栈。
-func buildRouter(router func() chi.Routes) (routes chi.Routes, err error) {
+func BuildRouter(router func() chi.Routes) (routes chi.Routes, err error) {
 	defer func() {
 		r := recover()
 		if r == nil {

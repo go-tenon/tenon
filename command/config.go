@@ -12,7 +12,7 @@ import (
 // check 只加载并校验配置；show 输出加载后的配置，--format 为 yaml（默认）或 json。
 func Config[C any]() *cobra.Command {
 	var format string
-	show := leaf("show", "输出加载后的配置", func(cmd *cobra.Command) error {
+	show := Leaf("show", "输出加载后的配置", func(cmd *cobra.Command) error {
 		if format != "yaml" && format != "json" {
 			return AsExitError(ExitUsage, errors.Newf("invalid --format %q: must be yaml or json", format))
 		}
@@ -34,7 +34,7 @@ func Config[C any]() *cobra.Command {
 	})
 	show.Flags().StringVar(&format, "format", "yaml", "输出格式：yaml 或 json")
 	return InGroup(group("config", "配置工具",
-		leaf("check", "加载并校验配置，不访问网络", func(cmd *cobra.Command) error {
+		Leaf("check", "加载并校验配置，不访问网络", func(cmd *cobra.Command) error {
 			_, err := LoadConfig[C](cmd)
 			return err
 		}),

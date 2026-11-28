@@ -47,7 +47,7 @@ func (a dbRoleAudit) ReadOnly() bool {
 	if a.Superuser {
 		return false
 	}
-	return !a.HasTableWritePriv
+	return a.DefaultReadOnly || !a.HasTableWritePriv
 }
 
 // Doctor 返回检查诊断数据库连接的一组自检，组名为 ops_db：
@@ -219,7 +219,7 @@ WHERE c.relkind IN ('r', 'p', 'v', 'm')
 ORDER BY n.nspname, c.relname`,
 		schemaFilter, schemaFilter, tableFilter, tableFilter)
 	if err := q.Scan(ctx, &rows); err != nil {
-		return dbTablesResult{}, ErrQueryFailed.Wrap(err, errorx.Public("reason", err.Error()))
+		return dbTablesResult{}, queryErr(err)
 	}
 
 	res := dbTablesResult{Tables: make([]dbTableSummary, 0, len(rows))}
@@ -258,7 +258,7 @@ JOIN pg_class cls ON cls.relnamespace = ns.oid AND cls.relname = c.table_name
 WHERE c.table_schema = ? AND c.table_name = ?
 ORDER BY c.ordinal_position`, targetSchema, targetTable).Scan(ctx, &colRows)
 	if err != nil {
-		return dbTablesResult{}, ErrQueryFailed.Wrap(err, errorx.Public("reason", err.Error()))
+		return dbTablesResult{}, queryErr(err)
 	}
 	res.Columns = make([]dbColumnInfo, 0, len(colRows))
 	for _, c := range colRows {
@@ -281,7 +281,7 @@ FROM pg_indexes
 WHERE schemaname = ? AND tablename = ?
 ORDER BY indexname`, targetSchema, targetTable).Scan(ctx, &idxRows)
 	if err != nil {
-		return dbTablesResult{}, ErrQueryFailed.Wrap(err, errorx.Public("reason", err.Error()))
+		return dbTablesResult{}, queryErr(err)
 	}
 	res.Indexes = make([]dbIndexInfo, 0, len(idxRows))
 	for _, idx := range idxRows {
@@ -292,8 +292,17 @@ ORDER BY indexname`, targetSchema, targetTable).Scan(ctx, &idxRows)
 
 // handleDBQuery 在强制只读事务与超时保护下执行单条只读 SQL。
 func (k *kit) handleDBQuery(ctx context.Context, in dbQueryArgs) (dbQueryResult, error) {
+	start := time.Now()
+	status := "ok"
+	var rowCount int
+	var truncated bool
+	defer func() {
+		k.audit(ctx, "ops_db_query", "sql", truncateString(in.SQL, 300), "status", status, "rows", rowCount, "truncated", truncated, "duration_ms", time.Since(start).Milliseconds())
+	}()
+
 	query, err := validateReadOnlySQL(in.SQL)
 	if err != nil {
+		status = "rejected"
 		return dbQueryResult{}, err
 	}
 	limit := in.Limit
@@ -306,21 +315,23 @@ func (k *kit) handleDBQuery(ctx context.Context, in dbQueryArgs) (dbQueryResult,
 	if k.requireReadOnlyRole {
 		audit, err := inspectDBRole(ctx, k.db)
 		if err != nil {
-			return dbQueryResult{}, ErrQueryFailed.Wrap(err, errorx.Public("reason", err.Error()))
+			status = "error"
+			return dbQueryResult{}, queryErr(err)
 		}
 		if !audit.ReadOnly() {
+			status = "rejected"
 			return dbQueryResult{}, ErrQueryRejected.New(errorx.Public("reason",
 				fmt.Sprintf("database role %q has write privileges; configure a read-only role (pg_read_all_data)", audit.CurrentUser)))
 		}
 	}
 
-	start := time.Now()
 	qctx, cancel := context.WithTimeout(ctx, k.queryTimeout+time.Second)
 	defer cancel()
 
 	tx, err := k.db.BeginTx(qctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
-		return dbQueryResult{}, ErrQueryFailed.Wrap(err, errorx.Public("reason", err.Error()))
+		status = "error"
+		return dbQueryResult{}, queryErr(err)
 	}
 	defer func() { _ = tx.Rollback() }()
 
@@ -331,18 +342,21 @@ func (k *kit) handleDBQuery(ctx context.Context, in dbQueryArgs) (dbQueryResult,
 		"SET LOCAL transaction_read_only = on; SET LOCAL statement_timeout = '%dms'; SET LOCAL lock_timeout = '%dms'",
 		stmtMS, lockMS,
 	)); err != nil {
-		return dbQueryResult{}, ErrQueryFailed.Wrap(err, errorx.Public("reason", err.Error()))
+		status = "error"
+		return dbQueryResult{}, queryErr(err)
 	}
 
 	rows, err := tx.QueryContext(qctx, query)
 	if err != nil {
-		return dbQueryResult{}, ErrQueryFailed.Wrap(err, errorx.Public("reason", err.Error()))
+		status = "error"
+		return dbQueryResult{}, queryErr(err)
 	}
 	defer func() { _ = rows.Close() }()
 
 	cols, err := rows.Columns()
 	if err != nil {
-		return dbQueryResult{}, ErrQueryFailed.Wrap(err, errorx.Public("reason", err.Error()))
+		status = "error"
+		return dbQueryResult{}, queryErr(err)
 	}
 	redactedMask := make([]bool, len(cols))
 	var redactedCols []string
@@ -354,7 +368,6 @@ func (k *kit) handleDBQuery(ctx context.Context, in dbQueryArgs) (dbQueryResult,
 	}
 
 	resultRows := make([][]any, 0, min(limit, 32))
-	truncated := false
 	rawVals := make([]any, len(cols))
 	ptrs := make([]any, len(cols))
 	for i := range rawVals {
@@ -366,7 +379,8 @@ func (k *kit) handleDBQuery(ctx context.Context, in dbQueryArgs) (dbQueryResult,
 			break
 		}
 		if err := rows.Scan(ptrs...); err != nil {
-			return dbQueryResult{}, ErrQueryFailed.Wrap(err, errorx.Public("reason", err.Error()))
+			status = "error"
+			return dbQueryResult{}, queryErr(err)
 		}
 		record := make([]any, len(cols))
 		for i, v := range rawVals {
@@ -383,18 +397,18 @@ func (k *kit) handleDBQuery(ctx context.Context, in dbQueryArgs) (dbQueryResult,
 		resultRows = append(resultRows, record)
 	}
 	if err := rows.Err(); err != nil {
-		return dbQueryResult{}, ErrQueryFailed.Wrap(err, errorx.Public("reason", err.Error()))
+		status = "error"
+		return dbQueryResult{}, queryErr(err)
 	}
 
-	elapsed := time.Since(start).Milliseconds()
-	k.audit(ctx, "ops_db_query", "sql", truncateString(query, 300), "rows", len(resultRows), "truncated", truncated, "duration_ms", elapsed)
+	rowCount = len(resultRows)
 	return dbQueryResult{
 		Columns:         cols,
 		Rows:            resultRows,
-		RowCount:        len(resultRows),
+		RowCount:        rowCount,
 		Truncated:       truncated,
 		RedactedColumns: redactedCols,
-		DurationMS:      elapsed,
+		DurationMS:      time.Since(start).Milliseconds(),
 	}, nil
 }
 

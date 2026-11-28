@@ -22,7 +22,7 @@ const LivePath = "/livez"
 // http 从应用配置中取出 HTTP 服务的配置；监听地址的主机为空、0.0.0.0 或 :: 时请求 127.0.0.1。
 func Health[C any](http func(C) httpx.Config) *cobra.Command {
 	var timeout time.Duration
-	cmd := leaf("health", "检查本机的 HTTP 服务是否存活，供 Docker 的健康检查使用", func(cmd *cobra.Command) error {
+	cmd := command.Leaf("health", "检查本机的 HTTP 服务是否存活，供 Docker 的健康检查使用", func(cmd *cobra.Command) error {
 		cfg, err := command.LoadConfig[C](cmd)
 		if err != nil {
 			return err

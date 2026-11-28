@@ -82,7 +82,7 @@ func BuildInfo() BuildMetadata {
 // Version 返回 version 运维子命令，输出应用的构建版本号、Git 提交与构建时间，支持 --format text|json。
 func Version() *cobra.Command {
 	var format string
-	cmd := leaf("version", "显示应用的构建版本与提交信息", func(cmd *cobra.Command) error {
+	cmd := Leaf("version", "显示应用的构建版本与提交信息", func(cmd *cobra.Command) error {
 		meta := BuildInfo()
 		switch format {
 		case "text":

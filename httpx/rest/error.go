@@ -142,10 +142,8 @@ func fieldLocation(f string, locations map[string]string) string {
 
 // inputFieldLocations 扫描请求输入结构体类型 t（含匿名嵌入结构体），收集 query、path、header、cookie 参数名到位置前缀的映射。
 func inputFieldLocations(t reflect.Type) map[string]string {
-	for t.Kind() == reflect.Pointer {
-		t = t.Elem()
-	}
-	if t.Kind() != reflect.Struct {
+	t = derefType(t)
+	if t == nil || t.Kind() != reflect.Struct {
 		return nil
 	}
 	locs := map[string]string{}
@@ -161,11 +159,8 @@ func collectInputLocations(t reflect.Type, locs map[string]string) {
 	for i := range t.NumField() {
 		f := t.Field(i)
 		if f.Anonymous {
-			ft := f.Type
-			for ft.Kind() == reflect.Pointer {
-				ft = ft.Elem()
-			}
-			if ft.Kind() == reflect.Struct {
+			ft := derefType(f.Type)
+			if ft != nil && ft.Kind() == reflect.Struct {
 				collectInputLocations(ft, locs)
 				continue
 			}
@@ -223,6 +218,11 @@ func (a *API) WriteError(w http.ResponseWriter, r *http.Request, err error) {
 		a.logger.ErrorContext(ctx, "request failed", "error", err)
 		logging.RecordError(trace.SpanFromContext(ctx), err)
 	}
+	writeHTTPProblem(w, se)
+}
+
+// writeHTTPProblem 将 huma.StatusError 作为 Problem Details 写入 w，并附带 HeadersError 响应头。
+func writeHTTPProblem(w http.ResponseWriter, se huma.StatusError) {
 	if he, ok := se.(huma.HeadersError); ok {
 		for k, values := range he.GetHeaders() {
 			for _, v := range values {
@@ -236,5 +236,5 @@ func (a *API) WriteError(w http.ResponseWriter, r *http.Request, err error) {
 	}
 	w.Header().Set("Content-Type", ct)
 	w.WriteHeader(se.GetStatus())
-	_ = json.NewEncoder(w).Encode(se)
+	_ = contract.EncodeJSON(w, se)
 }

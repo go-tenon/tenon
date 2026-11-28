@@ -64,12 +64,14 @@ func WriteError(w http.ResponseWriter, r *http.Request, err error) {
 			Code:       code,
 		}
 		if params := errorx.PublicOf(err); len(params) > 0 {
-			if _, jerr := json.Marshal(params); jerr == nil {
+			if _, jerr := json.Marshal(params); jerr != nil {
+				componentLogger(nil).WarnContext(ctx, "public error params are not JSON-serializable; omitted from response", "code", code)
+			} else {
 				body.Params = params
 			}
 		}
 		if f := errorx.FieldOf(err); f != "" {
-			body.Errors = []*problemDetailField{{ErrorDetail: huma.ErrorDetail{Message: detail, Location: f}, Code: code}}
+			body.Errors = []*problemDetailField{{ErrorDetail: huma.ErrorDetail{Message: detail, Location: "body." + f}, Code: code}}
 		}
 		if d := errorx.RetryAfterOf(err); d > 0 {
 			w.Header().Set("Retry-After", strconv.Itoa(int(math.Ceil(d.Seconds()))))

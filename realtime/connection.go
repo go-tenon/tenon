@@ -19,7 +19,7 @@ const recheckConcurrency = 64
 
 // connection 是一个连接的身份与复查状态。
 type connection struct {
-	token  string // 由 Options.Authenticate 认证时的 token：SDK 传入的、Authorization 请求头中的，或浏览器的会话 cookie
+	token  string // 由 Options.Validate 认证时的 token：SDK 传入的、Authorization 请求头中的，或浏览器的会话 cookie
 	tenant string // 握手时确定的租户 ID，复查凭据时写入干净的上下文，避免沿用握手中间件的过期快照
 	client *centrifuge.Client
 
@@ -196,7 +196,7 @@ func (rt *Realtime) nextRecheck() time.Duration {
 }
 
 // connecting 识别连接的主体：SDK 传入的 token 优先，其次是连接请求带来的 token（Authorization: Bearer 请求头，
-// 没有时是浏览器的会话 cookie），都由 Options.Authenticate 校验；都没有时是匿名连接。
+// 没有时是浏览器的会话 cookie），都由 Options.Validate 校验；都没有时是匿名连接。
 func (rt *Realtime) connecting(ctx context.Context, e centrifuge.ConnectEvent) (centrifuge.ConnectReply, error) {
 	conn := &connection{tenant: identity.TenantFromContext(ctx)}
 	token := e.Token

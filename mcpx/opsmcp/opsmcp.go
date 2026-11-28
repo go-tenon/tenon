@@ -21,6 +21,7 @@ package opsmcp
 
 import (
 	"context"
+	"encoding/json"
 	"log/slog"
 	"slices"
 	"strings"
@@ -295,4 +296,75 @@ func truncateString(s string, maxChars int) string {
 	}
 	b.WriteString("…(truncated)")
 	return b.String()
+}
+
+// queryErr 将依赖查询或扫描的内部错误包装为 ErrQueryFailed。
+func queryErr(err error) error {
+	return ErrQueryFailed.Wrap(err, errorx.Public("reason", err.Error()))
+}
+
+// redactJSONValue 递归脱敏 JSON 对象中的敏感键名及敏感值。
+func (k *kit) redactJSONValue(v any) any {
+	switch x := v.(type) {
+	case map[string]any:
+		out := make(map[string]any, len(x))
+		for key, val := range x {
+			if matchesAny(key, k.redactColumns) {
+				out[key] = redactedValue
+				continue
+			}
+			out[key] = k.redactJSONValue(val)
+		}
+		return out
+	case []any:
+		out := make([]any, len(x))
+		for i, val := range x {
+			out[i] = k.redactJSONValue(val)
+		}
+		return out
+	case string:
+		if isSensitiveValue(x) {
+			return redactedValue
+		}
+		return x
+	default:
+		return x
+	}
+}
+
+// redactMetadata 对失败任务元数据中的敏感键名与敏感值脱敏。
+func (k *kit) redactMetadata(meta map[string]string) map[string]string {
+	if len(meta) == 0 {
+		return nil
+	}
+	out := make(map[string]string, len(meta))
+	for key, val := range meta {
+		if matchesAny(key, k.redactColumns) || isSensitiveValue(val) {
+			out[key] = redactedValue
+		} else {
+			out[key] = truncateString(val, k.maxCellLen)
+		}
+	}
+	return out
+}
+
+// redactPayload 对失败任务载荷中的 JSON 敏感字段与敏感凭据脱敏并截断。
+func (k *kit) redactPayload(raw []byte) string {
+	if !utf8.Valid(raw) {
+		return "<binary payload>"
+	}
+	s := string(raw)
+	if isSensitiveValue(s) {
+		return redactedValue
+	}
+	trimmed := strings.TrimSpace(s)
+	if (strings.HasPrefix(trimmed, "{") || strings.HasPrefix(trimmed, "[")) && json.Valid(raw) {
+		var v any
+		if json.Unmarshal(raw, &v) == nil {
+			if encoded, err := json.Marshal(k.redactJSONValue(v)); err == nil {
+				s = string(encoded)
+			}
+		}
+	}
+	return truncateString(s, k.maxCellLen)
 }

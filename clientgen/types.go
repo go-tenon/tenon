@@ -375,11 +375,7 @@ func (g *generator) consts(obj *types.TypeName, named *types.Named) string {
 
 // scanCodes 在主包依赖的应用和框架包中查找 var ErrX = errorx.Define(kind, "code")，写入镜像包。
 func (g *generator) scanCodes() error {
-	groups, err := g.collectCodes()
-	if err != nil {
-		return err
-	}
-	for _, grp := range groups {
+	for _, grp := range g.collectCodes() {
 		m, err := g.mirrorOf(grp.pkg)
 		if err != nil {
 			return err
@@ -403,7 +399,7 @@ type codeDecl struct {
 }
 
 // collectCodes 按包路径的顺序返回应用模块和框架中导出的错误码变量。
-func (g *generator) collectCodes() ([]codeGroup, error) {
+func (g *generator) collectCodes() []codeGroup {
 	paths := make([]string, 0, len(g.pkgs))
 	for p := range g.pkgs {
 		if g.copyable(p) {
@@ -440,7 +436,7 @@ func (g *generator) collectCodes() ([]codeGroup, error) {
 			groups = append(groups, codeGroup{pkg: pkg.Types, codes: codes})
 		}
 	}
-	return groups, nil
+	return groups
 }
 
 // defined 报告表达式是否是以字符串常量为错误码的 errorx.Define 调用。

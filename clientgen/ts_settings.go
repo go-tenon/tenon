@@ -1,7 +1,6 @@
 package clientgen
 
 import (
-	"fmt"
 	"slices"
 	"strconv"
 	"strings"
@@ -65,44 +64,8 @@ func (t *tsGen) settingTS(s rest.Settings, templates map[string]map[string]strin
 	b.WriteString("    ],\n")
 
 	// 显示文字。
-	keys := []string{s.Name + ".title"}
-	for _, f := range s.Form {
-		keys = append(keys, s.Name+".fields."+f)
-	}
-	var warnings []string
-	var langs strings.Builder
-	inline := settingsInlineMessages(s)
-	for _, lang := range candidateLanguages(templates, defaultLang) {
-		msgs := templates[lang]
-		if lang == defaultLang && len(inline) > 0 {
-			msgs = mergeMessages(inline, msgs)
-		}
-		var missing []string
-		for _, k := range keys {
-			if _, ok := msgs[k]; !ok {
-				missing = append(missing, k)
-			}
-		}
-		if len(missing) == len(keys) {
-			continue
-		}
-		if len(missing) > 0 {
-			warnings = append(warnings, fmt.Sprintf("settings %s has no %s label for %s", s.Name, lang, strings.Join(missing, ", ")))
-		}
-		langs.WriteString("      " + strconv.Quote(lang) + ": {\n")
-		if title, ok := msgs[s.Name+".title"]; ok {
-			langs.WriteString("        title: " + strconv.Quote(title) + ",\n")
-		}
-		langs.WriteString("        fields: { " + labels(msgs, s.Name+".fields.", s.Form) + " },\n")
-		if d := labels(msgs, s.Name+".descriptions.", s.Form); d != "" {
-			langs.WriteString("        descriptions: { " + d + " },\n")
-		}
-		langs.WriteString("      },\n")
-	}
-	if langs.Len() == 0 {
-		warnings = append(warnings, fmt.Sprintf("settings %s has no labels; set Title/Labels on rest.Settings or add messages %s.title and %s.fields.<field> to the translations", s.Name, s.Name, s.Name))
-	}
-	b.WriteString("    labels: {\n" + langs.String() + "    },\n")
+	langsTS, warnings := labelsTS("settings", s.Name, s.Form, nil, false, settingsInlineMessages(s), templates, defaultLang)
+	b.WriteString("    labels: {\n" + langsTS + "    },\n")
 	b.WriteString("  },\n")
 	return b.String(), warnings, nil
 }

@@ -1,15 +1,18 @@
 package rest_test
 
 import (
+	"bytes"
 	"context"
-	"github.com/go-chi/chi/v5"
+	"errors"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 
 	"github.com/danielgtaylor/huma/v2"
+	"github.com/go-chi/chi/v5"
 
 	"github.com/go-tenon/tenon/errorx"
 	"github.com/go-tenon/tenon/httpx"
@@ -73,5 +76,31 @@ func TestRegisterSSE(t *testing.T) {
 	}
 	if !strings.Contains(string(doc), `"text/event-stream"`) || !strings.Contains(string(doc), `"Event tick"`) {
 		t.Fatalf("openapi lacks event stream: %s", doc)
+	}
+}
+
+func TestRegisterSSEUsesAPILogger(t *testing.T) {
+	t.Parallel()
+	var logs bytes.Buffer
+	api := rest.New(chi.NewRouter(), rest.Options{
+		Logger: slog.New(slog.NewTextHandler(&logs, nil)),
+	})
+	op := huma.Operation{OperationID: "fail-stream", Method: http.MethodGet, Path: "/fail"}
+	rest.Public()(&op)
+	rest.RegisterSSE(api, op, map[string]any{"tick": tick{}}, func(_ context.Context, _ *struct{}) (*huma.StreamResponse, error) {
+		return rest.SSE(func(_ *httpx.Stream) error {
+			return errors.New("stream broke")
+		}), nil
+	})
+	srv := httptest.NewServer(api.Handler())
+	defer srv.Close()
+
+	resp, err := http.Get(srv.URL + "/fail")
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if !strings.Contains(logs.String(), "stream broke") || !strings.Contains(logs.String(), "component=http") {
+		t.Fatalf("expected API logger to record SSE failure, got:\n%s", logs.String())
 	}
 }

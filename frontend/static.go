@@ -92,7 +92,7 @@ func injectTelemetry(page []byte, telemetryJSON string) []byte {
 		return page
 	}
 	tag := []byte(`<meta name="` + MetaTelemetry + `" content="` + html.EscapeString(telemetryJSON) + `">`)
-	if idx := bytes.Index(bytes.ToLower(page), []byte("</head>")); idx >= 0 {
+	if idx := indexFoldASCII(page, "</head>"); idx >= 0 {
 		out := make([]byte, 0, len(page)+len(tag))
 		out = append(out, page[:idx]...)
 		out = append(out, tag...)
@@ -103,6 +103,31 @@ func injectTelemetry(page []byte, telemetryJSON string) []byte {
 	out = append(out, tag...)
 	out = append(out, page...)
 	return out
+}
+
+// indexFoldASCII 在 b 中按 ASCII 大小写不敏感查找小写子串 sub，保持原切片的字节下标不变。
+func indexFoldASCII(b []byte, sub string) int {
+	n := len(sub)
+	if n == 0 || len(b) < n {
+		return -1
+	}
+	for i := 0; i <= len(b)-n; i++ {
+		matched := true
+		for j := 0; j < n; j++ {
+			c := b[i+j]
+			if c >= 'A' && c <= 'Z' {
+				c += 'a' - 'A'
+			}
+			if c != sub[j] {
+				matched = false
+				break
+			}
+		}
+		if matched {
+			return i
+		}
+	}
+	return -1
 }
 
 // shell 返回只在浏览器中渲染的前端 a 的处理器：静态文件之外的 GET 和 HEAD 请求都返回页面外壳，

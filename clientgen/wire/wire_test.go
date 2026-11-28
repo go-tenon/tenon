@@ -1,6 +1,8 @@
 package wire
 
 import (
+	"context"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -26,10 +28,49 @@ func TestDecodeError(t *testing.T) {
 }
 
 func TestRetryAfter(t *testing.T) {
+	t.Parallel()
 	future := time.Now().Add(time.Minute).UTC().Format(http.TimeFormat)
 	for v, ok := range map[string]bool{"": false, "0": false, "-5": false, "abc": false, "5": true, future: true, "Mon, 02 Jan 2006 15:04:05 GMT": false} {
 		if got := retryAfter(v); (got > 0) != ok || v == "5" && got != 5*time.Second {
 			t.Errorf("retryAfter(%q) = %v", v, got)
 		}
+	}
+}
+
+func TestEncodeBodyNilSliceAndMap(t *testing.T) {
+	t.Parallel()
+	type payload struct {
+		Tags  []string          `json:"tags"`
+		Attrs map[string]string `json:"attrs"`
+	}
+	b, err := encodeBody(payload{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(b) != `{"tags":[],"attrs":{}}` {
+		t.Fatalf("got %s, want empty array and object", b)
+	}
+}
+
+func TestStreamPreservesEventID(t *testing.T) {
+	t.Parallel()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		fmt.Fprint(w, "id: evt-1\nevent: tick\ndata: {\"n\":1}\n\ndata: {\"n\":2}\n\n")
+	}))
+	defer srv.Close()
+
+	c := New(Options{BaseURL: srv.URL}, "")
+	var ids []string
+	var names []string
+	for ev, err := range c.Stream(context.Background(), &Request{Method: http.MethodGet, Path: "/events"}) {
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids = append(ids, ev.ID)
+		names = append(names, ev.Name)
+	}
+	if len(ids) != 2 || ids[0] != "evt-1" || ids[1] != "evt-1" || names[0] != "tick" || names[1] != "" {
+		t.Fatalf("ids=%v names=%v", ids, names)
 	}
 }

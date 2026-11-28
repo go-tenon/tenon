@@ -119,13 +119,18 @@ func newGenerator(api *rest.API, opts Options) (*generator, error) {
 	return g, nil
 }
 
-// load 加载主包及其全部依赖的声明（不含函数体）。
-func (g *generator) load() error {
+// load 加载主包及其全部依赖的声明（不含函数体）；传入 apis 时一并收集它们的端点类型所在包。
+func (g *generator) load(apis ...*rest.API) error {
+	if len(apis) == 0 && g.api != nil {
+		apis = []*rest.API{g.api}
+	}
 	patterns := []string{g.opts.Main}
-	for _, ep := range g.api.Endpoints() {
-		for _, t := range endpointTypes(ep) {
-			if p := t.PkgPath(); p != "" && !slices.Contains(patterns, p) {
-				patterns = append(patterns, p)
+	for _, api := range apis {
+		for _, ep := range api.Endpoints() {
+			for _, t := range endpointTypes(ep) {
+				if p := t.PkgPath(); p != "" && !slices.Contains(patterns, p) {
+					patterns = append(patterns, p)
+				}
 			}
 		}
 	}

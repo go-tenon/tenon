@@ -6,7 +6,6 @@ package httpcmd
 import (
 	"fmt"
 	"io/fs"
-	"runtime/debug"
 	"strings"
 	"text/tabwriter"
 
@@ -57,11 +56,11 @@ func Translations(sources ...fs.FS) Option {
 // 默认输出 OpenAPI 3.1；--spec 3.0 输出转换后的 3.0.3（不含 webhooks），供只支持 3.0 的客户端生成器使用，例如 oapi-codegen。
 func OpenAPI(router func() chi.Routes) *cobra.Command {
 	var spec, basePath string
-	cmd := leaf("openapi", "输出 OpenAPI 文档", func(cmd *cobra.Command) error {
+	cmd := command.Leaf("openapi", "输出 OpenAPI 文档", func(cmd *cobra.Command) error {
 		if spec != "3.1" && spec != "3.0" {
 			return command.AsExitError(command.ExitUsage, fmt.Errorf("--spec must be 3.1 or 3.0, got %q", spec))
 		}
-		routes, err := buildRouter(router)
+		routes, err := clientgen.BuildRouter(router)
 		if err != nil {
 			return err
 		}
@@ -89,8 +88,8 @@ func OpenAPI(router func() chi.Routes) *cobra.Command {
 func Routes(router func() chi.Routes) *cobra.Command {
 	var method, path string
 	var all bool
-	cmd := leaf("routes", "查看应用的全部路由", func(cmd *cobra.Command) error {
-		routes, err := buildRouter(router)
+	cmd := command.Leaf("routes", "查看应用的全部路由", func(cmd *cobra.Command) error {
+		routes, err := clientgen.BuildRouter(router)
 		if err != nil {
 			return err
 		}
@@ -130,33 +129,4 @@ func orDash(value string) string {
 		return "-"
 	}
 	return value
-}
-
-// leaf 构造不接受位置参数的命令。
-func leaf(use, short string, run func(cmd *cobra.Command) error) *cobra.Command {
-	return &cobra.Command{
-		Use:   use,
-		Short: short,
-		Args:  command.NoArgs,
-		RunE:  func(cmd *cobra.Command, _ []string) error { return run(cmd) },
-	}
-}
-
-// buildRouter 调用 router 构造离线路由并捕获 panic：rest.Register 等路由校验失败直接返回原信息，
-// 其他 panic（常见于构造函数使用了零值依赖）附上明确排查提示和堆栈。
-func buildRouter(router func() chi.Routes) (routes chi.Routes, err error) {
-	defer func() {
-		r := recover()
-		if r == nil {
-			return
-		}
-		msg := fmt.Sprint(r)
-		if strings.HasPrefix(msg, "rest:") {
-			err = fmt.Errorf("build routes: %s", msg)
-			return
-		}
-		err = fmt.Errorf("build routes panicked (%s): offline commands (openapi, routes, client) construct routes with zero-value dependencies; ensure RegisterRoutes and New* constructors only store dependencies without dereferencing or checking them:\n%s",
-			msg, debug.Stack())
-	}()
-	return router(), nil
 }

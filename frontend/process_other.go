@@ -10,6 +10,12 @@ import (
 // executable 在不支持的平台上不存在。
 type executable struct{}
 
+// ssrState 在不支持的平台上为空结构。
+type ssrState struct{}
+
+// clearPID 在不支持的平台上不执行任何操作。
+func (*ssrState) clearPID() {}
+
 // close 什么也不做。
 func (*executable) close() error { return nil }
 

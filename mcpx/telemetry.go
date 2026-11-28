@@ -91,7 +91,7 @@ func (s *Server) observe(ctx context.Context, method string, req mcp.Request, ne
 
 	opts := []trace.SpanStartOption{trace.WithSpanKind(trace.SpanKindServer)}
 	spanCtx := ctx
-	if parent := remoteParent(ctx, req); parent.IsValid() {
+	if parent := remoteParent(req); parent.IsValid() {
 		// 客户端在 _meta 中带来的链路是父级，HTTP 请求的 span 作为链接。
 		if ambient := trace.SpanContextFromContext(ctx); ambient.IsValid() {
 			opts = append(opts, trace.WithLinks(trace.Link{SpanContext: ambient}))
@@ -126,7 +126,7 @@ func (s *Server) observe(ctx context.Context, method string, req mcp.Request, ne
 }
 
 // remoteParent 返回请求的 params._meta 中 traceparent 给出的链路。
-func remoteParent(ctx context.Context, req mcp.Request) trace.SpanContext {
+func remoteParent(req mcp.Request) trace.SpanContext {
 	params, ok := req.GetParams().(interface{ GetMeta() map[string]any })
 	if !ok || params == nil {
 		return trace.SpanContext{}

@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"runtime"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -24,6 +25,14 @@ type executable struct {
 	path string // /proc/self/fd/N
 	file *os.File
 }
+
+// ssrState 保存 SSR 进程在 Linux 下的运行状态。
+type ssrState struct {
+	pid atomic.Int64
+}
+
+// clearPID 在 SSR 进程停止后清零记录的 PID。
+func (s *ssrState) clearPID() { s.pid.Store(0) }
 
 // close 关闭内存文件，释放它占用的内存。
 func (e *executable) close() error { return e.file.Close() }

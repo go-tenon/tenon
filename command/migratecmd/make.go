@@ -20,9 +20,7 @@ func makeIn(defaultDir string) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "make <name>",
 		Short: "新建迁移文件，例如 make create_articles_table",
-		Args: func(cmd *cobra.Command, args []string) error {
-			return command.AsExitError(command.ExitUsage, cobra.ExactArgs(1)(cmd, args))
-		},
+		Args:  command.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			path, err := migrate.Create(dir, args[0])
 			if err != nil {
