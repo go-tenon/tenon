@@ -2,7 +2,7 @@
 
 `filesystem` 保存用户上传的文件（封面、头像、附件、导出的表格）：`files` 表记录每个文件，正文保存在磁盘上，磁盘是本地目录或 S3 兼容的对象存储。文件通过应用服务器上传，或由客户端直传到 S3；每个文件有公开地址，图片缩略图由 imgproxy 按地址生成。
 
-包：`filesystem`、`filesystem/local`、`filesystem/s3`、`imgproxy`。
+包：`filesystem`、`filesystem/local`、`filesystem/s3`、`filesystem/fileapi`、`imgproxy`。
 
 - 上传得到的文件是 `temporary`，业务使用它时调用 `Confirm` 变为 `ready`；超过 `temp_ttl` 没有确认的文件由 `Cleanup` 删除。用户放弃编辑时，存储中不留下没人引用的文件。
 - 文件都是公开的：知道地址就能下载。`Get`、`Open` 只按 ID 查询，权限由业务在调用前检查。
@@ -364,7 +364,7 @@ record, err = fileService.CompleteMultipart(ctx, owner, record.ID, uploadID, []f
 | `POST /files/{id}/multipart/{uploadID}/complete` | `file-multipart-complete` | `CompleteMultipart` | `File` |
 | `DELETE /files/{id}/multipart/{uploadID}` | `file-multipart-abort` | `AbortMultipart` | 无（204） |
 
-- 只用本地磁盘时只保留第一个接口。
+- 只用本地磁盘时只保留第一个接口；标准的 `POST /files` 上传端点（默认拦截可运行脚本的活跃文件，支持 `Private` 磁盘与前置许可检查）可直接调用 `fileapi.Register(api, protect, files, maxSize, opts)` 注册，业务表单替换可选图片/文件引用的逻辑使用 `fileapi.ReplaceOptional` 与 `fileapi.URL`。
 - `Confirm` 不单独开接口，在使用文件的业务接口中调用，见[在业务接口中确认](#rest-confirm)。
 - `OperationID` 决定[生成客户端](../http/clients.md)的方法名，例如 `api.file.signPut`。
 
