@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -137,13 +136,14 @@ func TestHandleHTTPTenantRouteDescriberAndBackendFailure(t *testing.T) {
 	recorder := tracetest.NewSpanRecorder()
 	tp := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(recorder))
 
+	errAuthDown := errorx.Define(errorx.Unavailable, "test.auth_down")
 	r := chi.NewRouter()
 	api := rest.New(r, rest.Options{
 		Logger: slog.New(slog.NewTextHandler(&logs, nil)),
 		Tenant: func(ctx huma.Context) string { return ctx.Header("X-Tenant") },
 		Validate: func(_ context.Context, token string) (identity.Subject, error) {
 			if token == "down" {
-				return identity.Subject{}, errors.New("auth db down")
+				return identity.Subject{}, errAuthDown.New()
 			}
 			return identity.Subject{Type: "user", ID: "u1", BoundTenant: "acme", Permissions: []string{"files:read"}}, nil
 		},

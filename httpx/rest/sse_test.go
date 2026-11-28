@@ -93,13 +93,15 @@ func TestRegisterSSEUsesAPILogger(t *testing.T) {
 		}), nil
 	})
 	srv := httptest.NewServer(api.Handler())
-	defer srv.Close()
 
 	resp, err := http.Get(srv.URL + "/fail")
 	if err != nil {
+		srv.Close()
 		t.Fatal(err)
 	}
+	_, _ = io.ReadAll(resp.Body)
 	resp.Body.Close()
+	srv.Close()
 	if !strings.Contains(logs.String(), "stream broke") || !strings.Contains(logs.String(), "component=http") {
 		t.Fatalf("expected API logger to record SSE failure, got:\n%s", logs.String())
 	}
