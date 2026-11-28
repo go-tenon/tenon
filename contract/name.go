@@ -9,10 +9,13 @@ import (
 	"unicode/utf8"
 )
 
-// bare 是类型名不加包名的模块：框架自身（例如 ErrorModel、page.Offset）和 Huma（例如 ErrorDetail）。
-// 它们的类型名由框架保证不冲突。
+// tenonModule 是框架主模块的导入路径。
+var tenonModule = strings.TrimSuffix(reflect.TypeFor[Schema]().PkgPath(), "/contract")
+
+// bare 是类型名默认不加包名的模块：框架核心包（例如 ErrorModel、page.Offset）和 Huma（例如 ErrorDetail）。
+// 它们的类型名由框架保证不冲突；框架下以 api 结尾的接口子包按去掉 api 后缀的包名加前缀，避免同挂一个 API 时同名 DTO 冲突。
 var bare = []string{
-	strings.TrimSuffix(reflect.TypeFor[Schema]().PkgPath(), "/contract"),
+	tenonModule,
 	"github.com/danielgtaylor/huma/v2",
 }
 
@@ -22,7 +25,7 @@ var bare = []string{
 // 名称是包名加类型名，例如 article.Changes 为 ArticleChanges、comment.Changes 为 CommentChanges，
 // 不同包的同名类型因此各有自己的名字；类型名已经以包名开头时只保留一次，例如 article.ArticleDTO 仍为 ArticleDTO。
 // 泛型实参按同样的规则拼接，例如 page.Offset[article.ArticleDTO] 为 OffsetArticleDTO。
-// main 包、框架和 Huma 的类型只用类型名。
+// main 包、框架核心包和 Huma 的类型使用类型名；框架下以 api 结尾的接口子包按去掉 api 后缀后的包名加前缀。
 func SchemaName(t reflect.Type, hint string) string {
 	for t.Kind() == reflect.Pointer {
 		t = t.Elem()
@@ -53,7 +56,20 @@ func qualify(part string) string {
 		return base // 内置类型，例如 int。
 	}
 	path := part[:dot]
-	if path == "main" || slices.ContainsFunc(bare, func(m string) bool { return path == m || strings.HasPrefix(path, m+"/") }) {
+	if path == "main" {
+		return base
+	}
+	if strings.HasPrefix(path, tenonModule+"/") {
+		if prefix, ok := strings.CutSuffix(pkgName(path), "api"); ok && prefix != "" {
+			pkg := upperFirst(prefix)
+			if strings.HasPrefix(strings.ToLower(base), strings.ToLower(pkg)) {
+				return base
+			}
+			return pkg + base
+		}
+		return base
+	}
+	if slices.ContainsFunc(bare, func(m string) bool { return path == m || strings.HasPrefix(path, m+"/") }) {
 		return base
 	}
 	pkg := upperFirst(pkgName(path))
