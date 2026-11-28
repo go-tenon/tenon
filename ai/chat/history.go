@@ -100,7 +100,7 @@ func (rs *Runs) Notify(ctx context.Context, userID, sessionID string) (*Run, err
 func (rs *Runs) notifyLocal(ctx context.Context, userID, sessionID string) (*Run, error) {
 	key := rs.key(userID, sessionID)
 	for {
-		if len(rs.approval) > 0 {
+		if rs.hasApproval() {
 			_, pending, err := rs.pending(ctx, key)
 			if err != nil {
 				return nil, err

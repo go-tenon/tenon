@@ -203,6 +203,62 @@ func (r *Realm) Identifiers(ctx context.Context, ref identity.Ref) ([]Attached, 
 	return out, nil
 }
 
+// IdentifiersMany 按主体批量返回指定 kind 的登录标识（subject_id -> value），用于管理后台列表批量展示邮箱等，避免逐条查询。
+// 同一主体同类型存在多条标识时按添加时间取最早的一条。
+func (r *Realm) IdentifiersMany(ctx context.Context, subjectIDs []string, kind string) (map[string]string, error) {
+	out := make(map[string]string, len(subjectIDs))
+	if len(subjectIDs) == 0 {
+		return out, nil
+	}
+	if len(kind) > maxKind || !kindPattern.MatchString(kind) {
+		return nil, ErrInvalidIdentifier.New()
+	}
+	var rows []identifierRow
+	q := r.db.NewSelect().Model(&rows).
+		Column("subject_id", "value").
+		Where("subject_type = ? AND kind = ? AND subject_id IN (?)", r.opts.Type, kind, bun.List(subjectIDs)).
+		OrderExpr("created_at ASC, value ASC")
+	if r.opts.PerTenant {
+		q = q.Where("tenant = ?", r.tenant(ctx))
+	}
+	if err := q.Scan(ctx); err != nil {
+		return nil, errors.Wrap(err, "login: list identifiers many")
+	}
+	for _, row := range rows {
+		if _, exists := out[row.SubjectID]; !exists {
+			out[row.SubjectID] = row.Value
+		}
+	}
+	return out, nil
+}
+
+// SearchSubjectIDs 按登录标识类型 kind 与关键词 query（不区分大小写子串匹配）查找匹配的主体 ID 列表（去重）。
+func (r *Realm) SearchSubjectIDs(ctx context.Context, kind, query string) ([]string, error) {
+	query = strings.TrimSpace(query)
+	if query == "" {
+		return nil, nil
+	}
+	if len(kind) > maxKind || !kindPattern.MatchString(kind) {
+		return nil, ErrInvalidIdentifier.New()
+	}
+	like := "%" + escapeLike(strings.ToLower(query)) + "%"
+	var ids []string
+	q := r.db.NewSelect().Model((*identifierRow)(nil)).Distinct().Column("subject_id").
+		Where("subject_type = ? AND kind = ? AND lower(value) LIKE ? ESCAPE '\\'", r.opts.Type, kind, like)
+	if r.opts.PerTenant {
+		q = q.Where("tenant = ?", r.tenant(ctx))
+	}
+	if err := q.Scan(ctx, &ids); err != nil {
+		return nil, errors.Wrap(err, "login: search subject ids")
+	}
+	return ids, nil
+}
+
+// escapeLike 转义 SQL LIKE 模式中的通配符和转义符，配合 ESCAPE '\' 使用。
+func escapeLike(s string) string {
+	return strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(s)
+}
+
 // Detach 移除 ref 的登录标识 id。标识不属于 ref 时返回 ErrNotFound；移除后 ref 将没有可用的登录方式时返回 ErrLastMethod，
 // 例如只剩用户名而没有密码，见 RemovePassword。更换标识时与 Link 在同一个事务中调用，db 传入这个事务。
 func (r *Realm) Detach(ctx context.Context, db bun.IDB, ref identity.Ref, id Identifier) error {

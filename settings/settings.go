@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"io/fs"
 	"reflect"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -157,6 +158,56 @@ func (g *Group[T]) Save(ctx context.Context, v T) error {
 		return err
 	}
 	return g.save(ctx, g.db, v)
+}
+
+// Diff 对比 old 与 next，返回发生变化的字段 JSON 路径（如 "gateway.api_key"、"site_name"），按字典序排序；
+// 带有 settings:"secret" 标签的字段只记录字段路径，不暴露字段值。
+func (g *Group[T]) Diff(old, next T) []string {
+	rawOld, err := json.Marshal(old)
+	if err != nil {
+		return nil
+	}
+	rawNext, err := json.Marshal(next)
+	if err != nil {
+		return nil
+	}
+	var changed []string
+	diffShape(g.shape, "", rawOld, rawNext, &changed)
+	slices.Sort(changed)
+	return changed
+}
+
+// diffShape 按结构体形状 s 递归对比两份 JSON，将变更路径追加到 out。
+func diffShape(s shape, prefix string, rawOld, rawNext json.RawMessage, out *[]string) {
+	if s.secret || s.fields == nil {
+		if !jsonValueEqual(rawOld, rawNext) && prefix != "" {
+			*out = append(*out, prefix)
+		}
+		return
+	}
+	var objOld, objNext map[string]json.RawMessage
+	if json.Unmarshal(rawOld, &objOld) != nil || json.Unmarshal(rawNext, &objNext) != nil || objOld == nil || objNext == nil {
+		if !jsonValueEqual(rawOld, rawNext) && prefix != "" {
+			*out = append(*out, prefix)
+		}
+		return
+	}
+	for k, child := range s.fields {
+		path := k
+		if prefix != "" {
+			path = prefix + "." + k
+		}
+		diffShape(child, path, objOld[k], objNext[k], out)
+	}
+}
+
+// jsonValueEqual 比较两份 JSON 原始值的语义是否等价。
+func jsonValueEqual(a, b json.RawMessage) bool {
+	var va, vb any
+	if json.Unmarshal(a, &va) != nil || json.Unmarshal(b, &vb) != nil {
+		return strings.TrimSpace(string(a)) == strings.TrimSpace(string(b))
+	}
+	return reflect.DeepEqual(va, vb)
 }
 
 // Update 在事务中读出设置，交给 fn 修改后保存。并发的 Update 依次执行，每次修改都会保留。

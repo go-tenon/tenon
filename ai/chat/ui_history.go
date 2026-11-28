@@ -14,9 +14,14 @@ func (rs *Runs) UIMessages(ctx context.Context, userID, sessionID string) ([]UIM
 	if rs.history != nil {
 		return nil, ErrNeedsSessions
 	}
-	sess, err := rs.sessions.GetSession(ctx, rs.key(userID, sessionID))
+	key := rs.key(userID, sessionID)
+	sess, err := rs.sessions.GetSession(ctx, key)
 	if err != nil || sess == nil {
 		return []UIMessage{}, err
+	}
+	approvalSet, err := rs.approvalSet(ctx, key)
+	if err != nil {
+		return nil, err
 	}
 	out := []UIMessage{}
 	assistant := -1 // 正在拼接的助手消息在 out 中的位置
@@ -82,7 +87,7 @@ func (rs *Runs) UIMessages(ctx context.Context, userID, sessionID string) ([]UIM
 				part := &out[at.msg].Parts[at.part]
 				name := part.Type[len("tool-"):]
 				result := newToolResult(m.ToolID, name, m.Content)
-				_, needsApproval := rs.approval[name]
+				needsApproval := approvalSet[name]
 				switch {
 				case result.Denied:
 					var r struct{ Reason string }
@@ -103,7 +108,7 @@ func (rs *Runs) UIMessages(ctx context.Context, userID, sessionID string) ([]UIM
 	// 没有结果的调用：需要审批的等待审批，其余是被取消的运行留下的。
 	for id, at := range tools {
 		part := &out[at.msg].Parts[at.part]
-		if _, ok := rs.approval[part.Type[len("tool-"):]]; ok {
+		if approvalSet[part.Type[len("tool-"):]] {
 			part.State = "approval-requested"
 			part.Approval = &UIApproval{ID: id}
 		} else {

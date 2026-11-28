@@ -4,6 +4,8 @@ import (
 	"net/url"
 	"slices"
 	"strings"
+
+	"github.com/go-tenon/tenon/telemetry"
 )
 
 // CSP 是 HTML 响应的 Content-Security-Policy。由 DefaultPolicy 构造后按需修改字段，再调用 String 序列化。
@@ -63,6 +65,14 @@ func (c *CSP) AddConnectSrc(sources ...string) {
 // AddWorkerSrc 向 worker-src 追加非空且尚未存在的来源。
 func (c *CSP) AddWorkerSrc(sources ...string) {
 	c.WorkerSrc = appendUniqueSources(c.WorkerSrc, sources...)
+}
+
+// AddTelemetry 在启用浏览器端观测配置时向 connect-src 与 worker-src 追加上报源与 blob:。
+func (c *CSP) AddTelemetry(cfg telemetry.BrowserConfig) {
+	if origin := cfg.Origin(); origin != "" {
+		c.AddConnectSrc(origin)
+		c.AddWorkerSrc("blob:")
+	}
 }
 
 // String 返回序列化后的 Content-Security-Policy 头的值。空指令会跳过。

@@ -1,6 +1,7 @@
 package filesystem
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"io"
@@ -15,6 +16,7 @@ import (
 	"github.com/uptrace/bun"
 
 	"github.com/go-tenon/tenon/database"
+	"github.com/go-tenon/tenon/errorx"
 	"github.com/go-tenon/tenon/identity"
 )
 
@@ -135,6 +137,17 @@ func (s *Service) Upload(ctx context.Context, owner identity.Subject, in FileInp
 	}
 	if in.Accept != nil && in.Accept.MaxSize > 0 && in.Size >= 0 && in.Size > int64(in.Accept.MaxSize) {
 		return File{}, errors.Wrapf(ErrNotAccepted, "size %d exceeds %s", in.Size, in.Accept.MaxSize)
+	}
+	if in.RejectActive {
+		var head [512]byte
+		n, err := io.ReadFull(body, head[:])
+		if err != nil && !errors.Is(err, io.EOF) && !errors.Is(err, io.ErrUnexpectedEOF) {
+			return File{}, errors.Wrap(err, "filesystem: sniff upload")
+		}
+		if isBlockedActiveUpload(in.Filename, in.ContentType, head[:n]) {
+			return File{}, ErrNotAccepted
+		}
+		body = io.MultiReader(bytes.NewReader(head[:n]), body)
 	}
 	var r File
 	if in.Size >= 0 {
@@ -293,6 +306,51 @@ func (s *Service) validateAndExtractMeta(ctx context.Context, r File, accept Acc
 		}
 	}
 	return detected, meta, nil
+}
+
+// URL 返回文件 id 的公开访问地址；id 为 nil 时返回空字符串。
+func (s *Service) URL(ctx context.Context, id *uuid.UUID) (string, error) {
+	if id == nil {
+		return "", nil
+	}
+	f, err := s.Get(ctx, *id)
+	if err != nil {
+		return "", err
+	}
+	return f.URL, nil
+}
+
+// Replace 将字段 field 关联的文件从 current 替换为 next（文件 ID 字符串，为空表示清除），返回替换后的文件 ID：
+// next 非空时确认文件（必须由 owner 上传且符合 accept），并将缺失、未上传或类型不符的错误绑定到 errorx.Field(field)；
+// 新文件确认成功后删除旧文件 current；两者相同时不执行写操作。与业务数据一起提交时在事务中用 WithDB(tx).Replace 调用。
+func (s *Service) Replace(ctx context.Context, owner identity.Subject, field string, accept Accept, current *uuid.UUID, next string) (*uuid.UUID, error) {
+	var id *uuid.UUID
+	if next = strings.TrimSpace(next); next != "" {
+		parsed, err := uuid.Parse(next)
+		if err != nil {
+			return nil, ErrNotFound.New(errorx.Field(field))
+		}
+		id = &parsed
+	}
+	if id == current || (id != nil && current != nil && *id == *current) {
+		return current, nil
+	}
+	if id != nil {
+		if _, err := s.Confirm(ctx, owner, *id, accept); err != nil {
+			for _, known := range []*errorx.Template{ErrNotFound, ErrNotAccepted, ErrNotUploaded} {
+				if errors.Is(err, known) {
+					return nil, known.New(errorx.Field(field))
+				}
+			}
+			return nil, err
+		}
+	}
+	if current != nil {
+		if err := s.Delete(ctx, *current); err != nil {
+			return nil, err
+		}
+	}
+	return id, nil
 }
 
 // Get 返回未删除的文件记录。业务授权由应用在调用前检查。

@@ -134,20 +134,36 @@ func NoSniff() func(http.Handler) http.Handler {
 	}
 }
 
-// ClientIP 把 r.RemoteAddr 改写为客户端地址。
+type clientIPKey struct{}
+
+// WithClientIP 返回携带客户端 IP 的 context。
+func WithClientIP(ctx context.Context, ip string) context.Context {
+	return context.WithValue(ctx, clientIPKey{}, ip)
+}
+
+// ClientIPFromContext 从 context 读取由 ClientIP 中间件写入的客户端地址；未经过该中间件时返回空字符串。
+func ClientIPFromContext(ctx context.Context) string {
+	ip, _ := ctx.Value(clientIPKey{}).(string)
+	return ip
+}
+
+// ClientIP 把 r.RemoteAddr 改写为客户端地址，并将清洗后的地址写入请求 context（供 ClientIPFromContext 读取）。
 // 只有直连地址属于可信代理时才读取 X-Forwarded-For，并从右向左跳过可信代理；
 // 没有可信代理时始终使用直连地址。cfg 不合法时 panic。
 func ClientIP(cfg ClientIPConfig) func(http.Handler) http.Handler {
 	mustValid("ClientIP", cfg.Validate())
 	proxies := append([]netip.Prefix(nil), cfg.TrustedProxies...)
-	if len(proxies) == 0 {
-		return passthrough
-	}
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if addr := clientAddress(r, proxies); addr != r.RemoteAddr {
-				r = r.Clone(r.Context())
-				r.RemoteAddr = addr
+			ctx := r.Context()
+			if len(proxies) > 0 {
+				if addr := clientAddress(r, proxies); addr != r.RemoteAddr {
+					r = r.Clone(ctx)
+					r.RemoteAddr = addr
+				}
+			}
+			if ip := KeyByIP(r); ip != "" {
+				r = r.WithContext(WithClientIP(r.Context(), ip))
 			}
 			next.ServeHTTP(w, r)
 		})
@@ -211,11 +227,23 @@ func bodyLimit(cfg BodyLimitConfig, forReq func(*http.Request) int64) func(http.
 // Timeout 为请求 context 设置 cfg.Duration 的超时。它只取消 context，由处理器决定如何响应。
 // SSE 开始推送后脱离它的限制，见 SSE。cfg 不合法时 panic。
 func Timeout(cfg TimeoutConfig) func(http.Handler) http.Handler {
+	return TimeoutFor(cfg, nil)
+}
+
+// TimeoutFor 为请求 context 设置超时；forReq 非 nil 且返回正数时使用其返回的超时覆盖 cfg.Duration。
+// SSE 开始推送后脱离它的限制，见 SSE。cfg 不合法时 panic。
+func TimeoutFor(cfg TimeoutConfig, forReq func(*http.Request) time.Duration) func(http.Handler) http.Handler {
 	mustValid("Timeout", cfg.Validate())
 	d := cfg.Duration
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			ctx, cancel := context.WithTimeout(r.Context(), d)
+			dur := d
+			if forReq != nil {
+				if custom := forReq(r); custom > 0 {
+					dur = custom
+				}
+			}
+			ctx, cancel := context.WithTimeout(r.Context(), dur)
 			defer cancel()
 			ctx = context.WithValue(ctx, untimedKey{}, r.Context())
 			next.ServeHTTP(w, r.WithContext(ctx))

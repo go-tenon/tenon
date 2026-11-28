@@ -5,6 +5,7 @@ import (
 	"reflect"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/uptrace/bun"
 	"github.com/uptrace/bun/schema"
 )
@@ -71,5 +72,11 @@ func stamped(query schema.Query) bool {
 	return ok && m.Table().HasField("created_at") && m.Table().HasField("updated_at")
 }
 
+// Now 返回写入数据库时间列的当前时间：UTC，截断至微秒（与 PostgreSQL timestamptz 精度一致）。
+func Now() time.Time { return time.Now().UTC().Truncate(time.Microsecond) }
+
+// NewID 返回按时间递增的 UUIDv7 字符串，适用于主键 ID 生成。
+func NewID() string { return uuid.Must(uuid.NewV7()).String() }
+
 // now 返回写入时间列的当前时间：UTC，截到微秒。
-func now() time.Time { return time.Now().UTC().Truncate(time.Microsecond) }
+func now() time.Time { return Now() }

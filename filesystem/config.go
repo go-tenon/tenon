@@ -2,6 +2,7 @@ package filesystem
 
 import (
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -153,6 +154,45 @@ func (c S3Config) Validate() error {
 func httpURL(raw string) bool {
 	u, err := url.Parse(raw)
 	return err == nil && (u.Scheme == "http" || u.Scheme == "https") && u.Host != "" && u.RawQuery == "" && u.Fragment == ""
+}
+
+// originOf 返回 http(s) 地址的 scheme://host，相对路径或无效地址返回空字符串。
+func originOf(raw string) string {
+	u, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+		return ""
+	}
+	return u.Scheme + "://" + u.Host
+}
+
+// MediaOrigin 返回 S3 磁盘对应的浏览器可访问源（依次取 PublicURL、Endpoint 或 AWS 桶标准域名）。
+func (c S3Config) MediaOrigin() string {
+	if o := originOf(c.PublicURL); o != "" {
+		return o
+	}
+	if o := originOf(c.Endpoint); o != "" {
+		return o
+	}
+	if c.Bucket != "" && c.Region != "" {
+		return "https://" + c.Bucket + ".s3." + c.Region + ".amazonaws.com"
+	}
+	return ""
+}
+
+// MediaOrigins 返回配置中全部磁盘的外部媒体来源（scheme://host，已去重），供内容安全策略（CSP）的 img-src / media-src 使用。
+func (c Config) MediaOrigins() []string {
+	candidates := []string{
+		originOf(c.Disks.Local.PublicURL),
+		c.Disks.S3.MediaOrigin(),
+		c.Disks.S3Private.MediaOrigin(),
+	}
+	var out []string
+	for _, o := range candidates {
+		if o != "" && !slices.Contains(out, o) {
+			out = append(out, o)
+		}
+	}
+	return out
 }
 
 // ByteSize 是字节数，配置中可写 1048576、512KiB、16MiB、1GiB 或 1TiB。
