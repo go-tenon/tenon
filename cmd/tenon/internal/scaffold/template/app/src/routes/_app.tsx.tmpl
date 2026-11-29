@@ -29,7 +29,7 @@ function Layout() {
   // tabs 开启多标签。
   return <FrameLayout title={[[if .MultiLanguage]]t("app.[[.Name]]")[[else]][[printf "%q" .Title]][[end]]} tabs[[if .HasLogin]] user={<UserMenu name={user.data?.name} logout={logout} />}[[end]] />
 [[- else]]
-  // RailLayout：双栏导航（模块的图标栏和二级导航）[[if .HasLogin]]，设置从用户菜单进入[[end]]。
+  // RailLayout：双栏导航（模块的图标栏和二级导航），settings 路径对应的设置入口固定在图标栏底部。
   return <RailLayout title={[[if .MultiLanguage]]t("app.[[.Name]]")[[else]][[printf "%q" .Title]][[end]]}[[if .HasLogin]] user={<UserMenu name={user.data?.name} position="right-end" logout={logout} />}[[end]] />
 [[- end]]
 }

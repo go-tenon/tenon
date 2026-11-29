@@ -65,7 +65,7 @@ import {
   TextInput,
   Title,
 } from "@mantine/core"
-import { IconCircleCheck, IconDownload, IconPlus, IconSearch, IconSettings, IconUser } from "@tabler/icons-react"
+import { IconCircleCheck, IconDownload, IconPlus, IconSearch, IconUser } from "@tabler/icons-react"
 import {
   type AnyRoute,
   createRootRouteWithContext,
@@ -457,7 +457,7 @@ function RailShell(): ReactNode {
           email="hanmeimei@acme.cn"
           position="right-end"
           statusColor="green"
-          items={[{ label: "设置", icon: <IconSettings size={16} />, to: "/settings/profile" }]}
+          items={[{ label: "个人资料", icon: <IconUser size={16} />, to: "/settings/profile" }]}
           logout={async () => {}}
         />
       }
@@ -493,7 +493,7 @@ function railApp() {
     beforeLoad: requireAuth,
     component: RailShell,
   })
-  // 导航来自路由：第一级是图标栏中的模块，模块下的页面在二级导航中；/settings 下的页面从用户菜单进入，
+  // 导航来自路由：第一级是图标栏中的模块，模块下的页面在二级导航中；/settings 对应的设置模块固定在图标栏底部，
   // 其中没有路径的分组（个人）是二级导航中的一节。
   const page = (parent: AnyRoute, path: string, title: string, icon: string, order = 0) =>
     createRoute({

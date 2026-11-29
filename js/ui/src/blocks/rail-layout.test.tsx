@@ -1,0 +1,98 @@
+import { createSession } from "@go-tenon/client"
+import { createMemoryHistory, createRootRoute, createRoute, Outlet } from "@tanstack/react-router"
+import { renderToStaticMarkup } from "react-dom/server"
+import { describe, expect, it } from "vitest"
+import { AppRoot, createApp } from "../app/app"
+import { UIProvider } from "../theme/provider"
+import { RailLayout } from "./rail-layout"
+
+/** 构造带收件箱与设置分组的最小 RailLayout 应用并输出静态 HTML，用于校验图标栏与权限裁剪结果。 */
+async function renderRail(opts: { initialEntry: string; permissions: string[]; settingsProp?: string }) {
+  const rootRoute = createRootRoute({
+    component: () => (
+      <RailLayout
+        title="Acme"
+        settings={opts.settingsProp}
+        railBottom={<span data-testid="rail-bottom">bottom-slot</span>}
+        user={<span data-testid="rail-user">user-slot</span>}
+      />
+    ),
+  })
+  const inboxRoute = createRoute({
+    getParentRoute: () => rootRoute,
+    path: "/inbox",
+    staticData: { title: "收件箱", icon: "inbox", order: 1 },
+    component: () => <div>inbox-body</div>,
+  })
+  const settingsRoute = createRoute({
+    getParentRoute: () => rootRoute,
+    path: "/settings",
+    staticData: { title: "设置", icon: "settings", order: 9 },
+    component: () => <Outlet />,
+  })
+  const generalRoute = createRoute({
+    getParentRoute: () => settingsRoute,
+    path: "/general",
+    staticData: { title: "常规设置", icon: "settings", order: 0, permission: "settings:manage" },
+    component: () => <div>general-body</div>,
+  })
+  const routeTree = rootRoute.addChildren([inboxRoute, settingsRoute.addChildren([generalRoute])])
+  const session = createSession({ load: async () => ({ account: "u1" }) })
+  await session.restore()
+  const app = createApp({
+    id: "rail-layout-test",
+    routeTree,
+    session,
+    permissions: async () => opts.permissions,
+    router: { history: createMemoryHistory({ initialEntries: [opts.initialEntry] }) },
+  })
+  await app.permissions()
+  await app.router.load()
+  const html = renderToStaticMarkup(
+    <UIProvider env="test">
+      <AppRoot app={app} />
+    </UIProvider>,
+  )
+  app.dispose()
+  return html
+}
+
+describe("RailLayout", () => {
+  it("将设置入口固定渲染在图标栏底部 railBottom 与 user 之间，且不出现在中部模块区", async () => {
+    const html = await renderRail({ initialEntry: "/inbox", permissions: ["settings:manage"] })
+    const modulesMatch = html.match(/class="[^"]*tn-rail-modules[^"]*">([\s\S]*?)<\/div><div class="tn-rail-footer">/)
+    const footerMatch = html.match(/class="tn-rail-footer">([\s\S]*?)<\/div><\/nav>/)
+
+    expect(modulesMatch?.[1]).toContain('aria-label="收件箱"')
+    expect(modulesMatch?.[1]).not.toContain('aria-label="设置"')
+
+    const footer = footerMatch?.[1] ?? ""
+    const bottomIndex = footer.indexOf("bottom-slot")
+    const settingsIndex = footer.indexOf('aria-label="设置"')
+    const userIndex = footer.indexOf("user-slot")
+    expect(bottomIndex).toBeGreaterThan(-1)
+    expect(settingsIndex).toBeGreaterThan(bottomIndex)
+    expect(userIndex).toBeGreaterThan(settingsIndex)
+  })
+
+  it("进入设置页时高亮底部设置按钮并支持末尾带斜杠的 settings 路径", async () => {
+    const html = await renderRail({
+      initialEntry: "/settings/general",
+      permissions: ["settings:manage"],
+      settingsProp: "/settings/",
+    })
+    const footerMatch = html.match(/class="tn-rail-footer">([\s\S]*?)<\/div><\/nav>/)
+    const footer = footerMatch?.[1] ?? ""
+
+    expect(footer).toContain('aria-label="设置"')
+    expect(footer).toContain('aria-current="page"')
+    expect(html).toContain("general-body")
+  })
+
+  it("当前用户对设置下全部子页均无权限时自动隐藏底部设置入口", async () => {
+    const html = await renderRail({ initialEntry: "/inbox", permissions: [] })
+    const footerMatch = html.match(/class="tn-rail-footer">([\s\S]*?)<\/div><\/nav>/)
+
+    expect(footerMatch?.[1]).not.toContain('aria-label="设置"')
+  })
+})
