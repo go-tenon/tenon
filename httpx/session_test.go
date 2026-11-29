@@ -52,6 +52,14 @@ func TestSessionCookie(t *testing.T) {
 	if ck := withImp.ImpersonationCookie().Set("imp", time.Hour); ck.Name != "__Host-impersonation" {
 		t.Fatalf("impersonation cookie %+v", ck)
 	}
+	if list := (httpx.SessionCookie{}).SetForLogin("tok", time.Hour); len(list) != 1 || list[0].Name != "__Host-session" || list[0].Value != "tok" {
+		t.Fatalf("SetForLogin without impersonation: %+v", list)
+	}
+	if list := withImp.SetForLogin("tok", time.Hour); len(list) != 2 ||
+		list[0].Name != "__Host-session" || list[0].Value != "tok" ||
+		list[1].Name != "__Host-impersonation" || list[1].MaxAge != -1 || list[1].Value != "" {
+		t.Fatalf("SetForLogin with impersonation: %+v", list)
+	}
 	if (httpx.SessionCookie{Name: "__Host-session", Impersonation: "__Host-session"}).Validate() == nil {
 		t.Error("duplicate impersonation cookie name accepted")
 	}

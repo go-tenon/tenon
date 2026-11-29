@@ -88,6 +88,16 @@ func (c SessionCookie) Set(token string, maxAge time.Duration) *http.Cookie {
 	return ck
 }
 
+// SetForLogin 返回登录接口写入的 Set-Cookie 列表：保存新的会话 token；配置了独立的 Impersonation cookie 时，
+// 同时附带删除它的 Set-Cookie，避免残留的代为登录 cookie 继续优先生效。maxAge 不为正数或名称不合法时 panic。
+func (c SessionCookie) SetForLogin(token string, maxAge time.Duration) []*http.Cookie {
+	cookies := []*http.Cookie{c.Set(token, maxAge)}
+	if c.Impersonation != "" {
+		cookies = append(cookies, c.ImpersonationCookie().Clear())
+	}
+	return cookies
+}
+
 // Clear 返回删除这个 cookie 的 Set-Cookie，用于退出登录。名称不合法时 panic。
 func (c SessionCookie) Clear() *http.Cookie {
 	ck := c.cookie("")
