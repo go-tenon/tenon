@@ -6,13 +6,19 @@ import { AppRoot, createApp } from "../app/app"
 import { UIProvider } from "../theme/provider"
 import { RailLayout } from "./rail-layout"
 
-/** 构造带收件箱与设置分组的最小 RailLayout 应用并输出静态 HTML，用于校验图标栏与权限裁剪结果。 */
-async function renderRail(opts: { initialEntry: string; permissions: string[]; settingsProp?: string }) {
+/** 构造带收件箱与设置分组的最小 RailLayout 应用并输出静态 HTML，用于校验图标栏、横幅外层容器与权限裁剪结果。 */
+async function renderRail(opts: {
+  initialEntry: string
+  permissions: string[]
+  settingsProp?: string
+  banner?: React.ReactNode
+}) {
   const rootRoute = createRootRoute({
     component: () => (
       <RailLayout
         title="Acme"
         settings={opts.settingsProp}
+        banner={opts.banner}
         railBottom={<span data-testid="rail-bottom">bottom-slot</span>}
         user={<span data-testid="rail-user">user-slot</span>}
       />
@@ -94,5 +100,19 @@ describe("RailLayout", () => {
     const footerMatch = html.match(/class="tn-rail-footer">([\s\S]*?)<\/div><\/nav>/)
 
     expect(footerMatch?.[1]).not.toContain('aria-label="设置"')
+  })
+
+  it("无论是否传入 banner，均保持 tn-rail-shell 外层结构稳定以避免子路由重挂", async () => {
+    const withoutBanner = await renderRail({ initialEntry: "/inbox", permissions: [] })
+    expect(withoutBanner).toContain('<div class="tn-rail-shell"><div class="tn-rail"')
+    expect(withoutBanner).not.toContain('class="tn-rail-banner"')
+
+    const withBanner = await renderRail({
+      initialEntry: "/inbox",
+      permissions: [],
+      banner: <div>notice-bar</div>,
+    })
+    expect(withBanner).toContain('<div class="tn-rail-shell"><div class="tn-rail-banner"><div>notice-bar</div></div>')
+    expect(withBanner).toContain('<div class="tn-rail"')
   })
 })

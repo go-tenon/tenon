@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest"
 import { AppRoot, createApp } from "../app/app"
 import { UIProvider } from "../theme/provider"
 import { SwitchAccountNotice } from "./auth-layout"
-import { TenantRouteError } from "./error-page"
+import { isChunkLoadError, RouteError, TenantRouteError } from "./error-page"
 
 async function renderWithSession(signedIn: boolean, element: () => React.ReactNode): Promise<string> {
   const session = createSession({ load: async () => (signedIn ? { account: "u1" } : null) })
@@ -94,5 +94,25 @@ describe("TenantRouteError & SwitchAccountNotice", () => {
 
     const signedOutHtml = await renderWithSession(false, () => <SwitchAccountNotice continueTo="/workspaces" />)
     expect(signedOutHtml).not.toContain("切换当前会话")
+  })
+
+  it("RouteError 识别动态代码块失效错误并提示刷新载入新版本", async () => {
+    expect(isChunkLoadError(new TypeError("Failed to fetch dynamically imported module: https://x/assets/a.js"))).toBe(
+      true,
+    )
+    expect(isChunkLoadError(new Error("Importing a module script failed."))).toBe(true)
+    expect(isChunkLoadError(new Error("Unable to preload CSS for /assets/a.css"))).toBe(true)
+    expect(isChunkLoadError(new Error("普通运行时错误"))).toBe(false)
+
+    const html = await renderWithSession(true, () => (
+      <RouteError
+        error={new TypeError("Failed to fetch dynamically imported module: /app/assets/x.js")}
+        reset={() => {}}
+      />
+    ))
+    expect(html).toContain("页面已更新")
+    expect(html).toContain("应用刚刚发布了新版本，刷新页面后继续使用。")
+    expect(html).toContain("刷新")
+    expect(html).not.toContain('class="tn-error-code"')
   })
 })
