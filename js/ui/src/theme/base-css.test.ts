@@ -66,4 +66,10 @@ describe("base.css 与 @go-tenon/ui/core 样式完整性", () => {
     expect(baseCss).toContain(".mantine-Menu-dropdown")
     expect(baseCss).toContain("max-width: calc(100vw - 16px);")
   })
+
+  it("按钮按下态在 base.css 中使用独立 translate 属性并在禁用态关闭", () => {
+    expect(baseCss).toContain(".tn-active:active:not(:disabled, [data-disabled], [data-loading])")
+    expect(baseCss).toContain("translate: 0 calc(0.0625rem * var(--mantine-scale));")
+    expect(baseCss).toContain("fieldset:disabled .tn-active:active")
+  })
 })
