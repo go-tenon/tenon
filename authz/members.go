@@ -201,7 +201,7 @@ func (s *Store) members(ctx context.Context, tenant string, ref identity.Ref) ([
 			ids = append(ids, r.RoleID)
 		}
 	}
-	roles, err := s.loadRoles(ctx, s.db.NewSelect().Model((*roleRow)(nil)).Where("id IN (?)", bun.List(ids)))
+	roles, err := loadRoles(ctx, s.db, s.db.NewSelect().Model((*roleRow)(nil)).Where("id IN (?)", bun.List(ids)))
 	if err != nil {
 		return nil, err
 	}
@@ -220,7 +220,9 @@ func (s *Store) members(ctx context.Context, tenant string, ref identity.Ref) ([
 	}
 	members := make([]Member, 0, len(bySubject))
 	for subj, roles := range bySubject {
-		slices.SortFunc(roles, func(a, b Role) int { return cmp.Or(cmp.Compare(a.Tenant, b.Tenant), cmp.Compare(a.Name, b.Name)) })
+		slices.SortFunc(roles, func(a, b Role) int {
+			return cmp.Or(cmp.Compare(a.Tenant, b.Tenant), cmp.Compare(cmp.Or(a.Name, a.Code), cmp.Or(b.Name, b.Code)))
+		})
 		members = append(members, Member{Subject: subj, Roles: roles})
 	}
 	slices.SortFunc(members, func(a, b Member) int {
@@ -294,7 +296,7 @@ func (s *Store) TenantCounts(ctx context.Context, refs []identity.Ref) (map[iden
 	return out, nil
 }
 
-// RoleNames 批量返回在域 tenant 中（或全局域 "" 中）指定角色 ids 对应的角色名称，返回 role_id -> name 映射。
+// RoleNames 批量返回在域 tenant 中（或全局域 "" 中）指定角色 ids 对应的角色名称（名称为空时退回 Code），返回 role_id -> name 映射。
 func (s *Store) RoleNames(ctx context.Context, tenant string, ids []string) (map[string]string, error) {
 	out := make(map[string]string, len(ids))
 	if len(ids) == 0 {
@@ -310,7 +312,7 @@ func (s *Store) RoleNames(ctx context.Context, tenant string, ids []string) (map
 		return out, nil
 	}
 	var rows []roleRow
-	q := s.db.NewSelect().Model(&rows).Column("id", "name").Where("id IN (?)", bun.List(parsed))
+	q := s.db.NewSelect().Model(&rows).Column("id", "code", "name").Where("id IN (?)", bun.List(parsed))
 	if tenant == "" {
 		q = q.Where("tenant = ''")
 	} else {
@@ -320,7 +322,7 @@ func (s *Store) RoleNames(ctx context.Context, tenant string, ids []string) (map
 		return nil, errors.Wrap(err, "authz: role names")
 	}
 	for _, r := range rows {
-		out[r.ID.String()] = r.Name
+		out[r.ID.String()] = cmp.Or(r.Name, r.Code)
 	}
 	return out, nil
 }

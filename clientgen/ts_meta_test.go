@@ -48,14 +48,22 @@ var catalog = []identity.Permission{
 
 func TestTSMetadata(t *testing.T) {
 	t.Parallel()
-	app := fstest.MapFS{"zh-CN.yaml": {Data: []byte("validation.filled: 必须填写\nnote.missing: 没有这条笔记\n")}}
+	app := fstest.MapFS{
+		"zh-CN.yaml": {Data: []byte("validation.filled: 必须填写\nnote.missing: 没有这条笔记\n")},
+		"en.yaml":    {Data: []byte("\"permission.notes:write\": Write notes\n\"permission.notes:admin\": Manage all notes\n")},
+	}
 	res, err := clientgen.GenerateTS(adminAPI(catalog, "notes:write"), clientgen.TSOptions{Name: "admin", Translations: []fs.FS{app}, Main: exampleMain})
 	if err != nil {
 		t.Fatal(err)
 	}
 	for file, wants := range map[string][]string{
-		// 目录中的权限按名称排序，带说明；接口要求的权限按分组列出，公开的接口不出现。
-		"permissions.ts": {"  \"notes:admin\": \"管理所有笔记\",\n  \"notes:write\": \"写笔记\",\n", "  note: {\n    create: [\"notes:write\"],\n  },\n"},
+		// 目录中的权限按名称排序，带说明与多语言标签；接口要求的权限按分组列出，公开的接口不出现。
+		"permissions.ts": {
+			"  \"notes:admin\": \"管理所有笔记\",\n  \"notes:write\": \"写笔记\",\n",
+			"  \"en\": { \"notes:admin\": \"Manage all notes\", \"notes:write\": \"Write notes\" },\n",
+			"  \"zh-CN\": { \"notes:admin\": \"管理所有笔记\", \"notes:write\": \"写笔记\" },\n",
+			"  note: {\n    create: [\"notes:write\"],\n  },\n",
+		},
 		// 应用的翻译覆盖内置文案；只有 validation. 开头的消息。
 		"messages.ts": {`"validation.filled": "必须填写"`, `"validation.min_length": "至少 {{.Min}} 个字符"`},
 		// 请求体的校验规则在 components 中，说明等字段不保留。

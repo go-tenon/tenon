@@ -70,4 +70,36 @@ describe("createApp SSR 隔离", () => {
     last.dispose()
     expect(listeners.size).toBe(0)
   })
+
+  it("浏览器端切换界面语言时自动失效查询缓存，并在 dispose 后取消订阅", () => {
+    vi.stubGlobal("window", {})
+    try {
+      const rootRoute = createRootRouteWithContext<RouterContext>()({})
+      const i18n = createI18n({
+        messages: { "zh-CN": { "app.title": "示例" }, en: { "app.title": "Demo" } },
+        defaultLanguage: "zh-CN",
+        preferred: () => ["zh-CN"],
+      })
+      const app = createApp({
+        id: "lang-test",
+        routeTree: rootRoute,
+        i18n,
+        router: { history: createMemoryHistory({ initialEntries: ["/"] }) },
+      })
+      const invalidate = vi.spyOn(app.queryClient, "invalidateQueries")
+
+      i18n.setLanguage("en")
+      expect(invalidate).toHaveBeenCalledTimes(1)
+
+      // 语言未变化时不重复触发失效。
+      i18n.setLanguage("en")
+      expect(invalidate).toHaveBeenCalledTimes(1)
+
+      app.dispose()
+      i18n.setLanguage("zh-CN")
+      expect(invalidate).toHaveBeenCalledTimes(1)
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
 })

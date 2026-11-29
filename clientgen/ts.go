@@ -93,7 +93,11 @@ func generateTSWith(api *rest.API, opts TSOptions, codes []codeGroup, templates 
 	if err != nil {
 		return nil, err
 	}
-	permissionsTS, err := t.permissionsTS()
+	defaultLang := opts.DefaultLanguage
+	if defaultLang == "" {
+		defaultLang = i18n.LocaleZhCN
+	}
+	permissionsTS, err := t.permissionsTS(templates, defaultLang)
 	if err != nil {
 		return nil, err
 	}
@@ -104,10 +108,6 @@ func generateTSWith(api *rest.API, opts TSOptions, codes []codeGroup, templates 
 	queriesTS, err := t.queriesTS(name)
 	if err != nil {
 		return nil, err
-	}
-	defaultLang := opts.DefaultLanguage
-	if defaultLang == "" {
-		defaultLang = i18n.LocaleZhCN
 	}
 	enumsTS, warnings := t.enumsTS(templates, defaultLang)
 	res.Warnings = append(res.Warnings, warnings...)

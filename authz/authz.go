@@ -25,8 +25,11 @@ import (
 // 平台本身（""）另行处理。
 const AllTenants = "*"
 
-// roleNameConstraint 是“同一租户中的角色名唯一”的约束名，见 authz 的迁移。
+// roleNameConstraint 是“同一租户中非空角色名唯一”的索引名，见 authz 的迁移。
 const roleNameConstraint = "authz_roles_tenant_name_unique"
+
+// roleCodeConstraint 是“同一租户中非空角色标识唯一”的索引名，见 authz 的迁移。
+const roleCodeConstraint = "authz_roles_tenant_code_unique"
 
 var (
 	// ErrNotMember 表示主体在本次请求的租户中没有任何角色。Resolve 返回它，请求得到 404，不暴露租户是否存在。
@@ -53,9 +56,10 @@ type Catalog []Permission
 // Role 是一组权限。
 type Role struct {
 	ID          string
-	Tenant      string // "" 为全局角色，可在任何租户和平台中分配；否则是该租户自定义的角色，只能在该租户中分配
-	Name        string
-	Description string
+	Tenant      string   // "" 为全局角色，可在任何租户和平台中分配；否则是该租户自定义的角色，只能在该租户中分配
+	Code        string   // 可选的稳定程序标识（如 owner、admin、agent），在同一租户内非空唯一；自定义角色为空
+	Name        string   // 角色名称，在同一租户内非空唯一；设置了 Code 时可留空，由应用按 Code 本地化展示
+	Description string   // 角色说明；设置了 Code 时可留空，由应用按 Code 本地化展示
 	Permissions []string // 支持通配符，见 identity.Subject.Can
 }
 
@@ -115,6 +119,7 @@ type roleRow struct {
 	ID uuid.UUID `bun:"id,pk,type:uuid"`
 	database.Timestamps
 	Tenant      string `bun:"tenant,notnull"`
+	Code        string `bun:"code,notnull"`
 	Name        string `bun:"name,notnull"`
 	Description string `bun:"description,notnull"`
 }
@@ -274,7 +279,7 @@ func domains(tenant string) []string {
 	return []string{tenant, AllTenants}
 }
 
-// CreateRole 创建角色，返回带 ID 的角色。权限必须在目录中，同一租户中的角色名唯一。
+// CreateRole 创建角色，返回带 ID 的角色。权限必须在目录中，同一租户中的非空角色名和非空 Code 分别唯一。
 func (s *Store) CreateRole(ctx context.Context, r Role) (Role, error) {
 	if err := s.checkRole(r); err != nil {
 		return Role{}, err
@@ -284,9 +289,9 @@ func (s *Store) CreateRole(ctx context.Context, r Role) (Role, error) {
 		return Role{}, errors.Wrap(err, "authz: new id")
 	}
 	now := time.Now().UTC()
-	row := &roleRow{ID: id, Tenant: r.Tenant, Name: r.Name, Description: r.Description, Timestamps: database.Timestamps{CreatedAt: now}}
+	row := &roleRow{ID: id, Tenant: r.Tenant, Code: r.Code, Name: r.Name, Description: r.Description, Timestamps: database.Timestamps{CreatedAt: now}}
 	err = s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
-		if _, err := tx.NewInsert().Model(row).Exec(ctx); database.IsUniqueViolation(err, roleNameConstraint) {
+		if _, err := tx.NewInsert().Model(row).Exec(ctx); database.IsUniqueViolation(err, roleNameConstraint) || database.IsUniqueViolation(err, roleCodeConstraint) {
 			return ErrRoleExists.New()
 		} else if err != nil {
 			return errors.Wrap(err, "authz: insert role")
@@ -300,7 +305,7 @@ func (s *Store) CreateRole(ctx context.Context, r Role) (Role, error) {
 	return r, nil
 }
 
-// UpdateRole 修改角色的名称、说明和权限；r.ID 指定角色，角色所属的租户保持不变，r.Tenant 不起作用。
+// UpdateRole 修改角色的名称、说明和权限；r.ID 指定角色，角色所属的租户与 Code 保持不变，r.Tenant 与 r.Code 不起作用。
 // tenant 不为空时只能修改该租户自定义的角色，全局角色和其他租户的角色视为不存在，返回 ErrRoleNotFound，
 // 供租户管理员的界面使用；tenant 为空时不限制，供平台管理员使用。修改立即影响所有拥有这个角色的主体。
 func (s *Store) UpdateRole(ctx context.Context, r Role, tenant string) (Role, error) {
@@ -319,7 +324,7 @@ func (s *Store) UpdateRole(ctx context.Context, r Role, tenant string) (Role, er
 		} else if err != nil {
 			return errors.Wrap(err, "authz: load role")
 		}
-		r.Tenant = row.Tenant
+		r.Tenant, r.Code = row.Tenant, row.Code
 		if err := s.checkRole(r); err != nil {
 			return err
 		}
@@ -424,7 +429,7 @@ func (s *Store) Role(ctx context.Context, id, tenant string) (Role, error) {
 	if tenant != "" {
 		q = q.Where("tenant IN (?)", bun.List([]string{"", tenant}))
 	}
-	roles, err := s.loadRoles(ctx, q)
+	roles, err := loadRoles(ctx, s.db, q)
 	if err != nil {
 		return Role{}, err
 	}
@@ -435,10 +440,13 @@ func (s *Store) Role(ctx context.Context, id, tenant string) (Role, error) {
 }
 
 // RoleByName 返回 tenant 中名为 name 的角色：tenant 为 "" 时是全局角色，否则是该租户自定义的角色（不包括同名的全局角色）。
-// 不存在时返回 ErrRoleNotFound。预置的角色按名称引用，例如 roles.RoleByName(ctx, "owner", "")。
+// 不存在时返回 ErrRoleNotFound。
 func (s *Store) RoleByName(ctx context.Context, name, tenant string) (Role, error) {
+	if name == "" {
+		return Role{}, ErrRoleNotFound.New()
+	}
 	q := s.db.NewSelect().Model((*roleRow)(nil)).Where("tenant = ?", tenant).Where("name = ?", name)
-	roles, err := s.loadRoles(ctx, q)
+	roles, err := loadRoles(ctx, s.db, q)
 	if err != nil {
 		return Role{}, err
 	}
@@ -448,7 +456,25 @@ func (s *Store) RoleByName(ctx context.Context, name, tenant string) (Role, erro
 	return roles[0], nil
 }
 
-// EnsureRole 让 r.Tenant 中名为 r.Name 的角色与 r 一致：不存在时创建，存在时把说明和权限改成 r 的；返回带 ID 的角色。
+// RoleByCode 返回 tenant 中标识为 code 的角色：tenant 为 "" 时是全局角色，否则是该租户自己的角色（不包括同标识的全局角色）。
+// 不存在时返回 ErrRoleNotFound。预置和模板角色按稳定标识引用，例如 roles.RoleByCode(ctx, "owner", "")。
+func (s *Store) RoleByCode(ctx context.Context, code, tenant string) (Role, error) {
+	if code == "" {
+		return Role{}, ErrRoleNotFound.New()
+	}
+	q := s.db.NewSelect().Model((*roleRow)(nil)).Where("tenant = ?", tenant).Where("code = ?", code)
+	roles, err := loadRoles(ctx, s.db, q)
+	if err != nil {
+		return Role{}, err
+	}
+	if len(roles) == 0 {
+		return Role{}, ErrRoleNotFound.New()
+	}
+	return roles[0], nil
+}
+
+// EnsureRole 让 r.Tenant 中的预置角色与 r 一致：设置了 r.Code 时按 (tenant, code) 匹配，否则按 (tenant, name) 匹配；
+// 不存在时创建，存在时把名称、说明和权限改成 r 的，返回带 ID 的角色。
 // 用于在代码中声明的预置角色（例如平台管理员、租户的所有者），应用启动时为每个预置角色调用一次：重复调用、多个实例同时调用
 // 都是安全的，代码中改了权限，下一次启动时生效。r.ID 不起作用。在界面中修改这样的角色，下一次调用时会被改回代码中的样子。
 func (s *Store) EnsureRole(ctx context.Context, r Role) (Role, error) {
@@ -460,13 +486,20 @@ func (s *Store) EnsureRole(ctx context.Context, r Role) (Role, error) {
 		return Role{}, errors.Wrap(err, "authz: new id")
 	}
 	perms := normalize(r.Permissions)
+	conflictTarget := "CONFLICT (tenant, name) WHERE name <> '' DO NOTHING"
+	if r.Code != "" {
+		conflictTarget = "CONFLICT (tenant, code) WHERE code <> '' DO NOTHING"
+	}
 	var id uuid.UUID
 	changed := false
 	err = s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
 		// 同时调用时只有一个插入成功，其余的等它提交后读到同一行。
 		now := time.Now().UTC()
-		row := &roleRow{ID: newID, Tenant: r.Tenant, Name: r.Name, Description: r.Description, Timestamps: database.Timestamps{CreatedAt: now}}
-		res, err := tx.NewInsert().Model(row).On("CONFLICT ON CONSTRAINT " + roleNameConstraint + " DO NOTHING").Exec(ctx)
+		row := &roleRow{ID: newID, Tenant: r.Tenant, Code: r.Code, Name: r.Name, Description: r.Description, Timestamps: database.Timestamps{CreatedAt: now}}
+		res, err := tx.NewInsert().Model(row).On(conflictTarget).Exec(ctx)
+		if database.IsUniqueViolation(err, roleNameConstraint) || database.IsUniqueViolation(err, roleCodeConstraint) {
+			return ErrRoleExists.New()
+		}
 		if err != nil {
 			return errors.Wrap(err, "authz: insert role")
 		}
@@ -477,8 +510,13 @@ func (s *Store) EnsureRole(ctx context.Context, r Role) (Role, error) {
 			return setPermissions(ctx, tx, id, perms)
 		}
 		var cur roleRow
-		err = tx.NewSelect().Model(&cur).Where("tenant = ?", r.Tenant).Where("name = ?", r.Name).For("UPDATE").Scan(ctx)
-		if err != nil {
+		q := tx.NewSelect().Model(&cur).Where("tenant = ?", r.Tenant)
+		if r.Code != "" {
+			q = q.Where("code = ?", r.Code)
+		} else {
+			q = q.Where("name = ?", r.Name)
+		}
+		if err := q.For("UPDATE").Scan(ctx); err != nil {
 			return errors.Wrap(err, "authz: load role")
 		}
 		id = cur.ID
@@ -487,12 +525,16 @@ func (s *Store) EnsureRole(ctx context.Context, r Role) (Role, error) {
 		if err != nil {
 			return errors.Wrap(err, "authz: load permissions")
 		}
-		if cur.Description == r.Description && slices.Equal(have, perms) {
+		if cur.Name == r.Name && cur.Description == r.Description && slices.Equal(have, perms) {
 			return nil
 		}
 		changed = true
 		_, err = tx.NewUpdate().Model((*roleRow)(nil)).
-			Set("description = ?", r.Description).Where("id = ?", id).Exec(ctx)
+			Set("name = ?", r.Name).Set("description = ?", r.Description).
+			Where("id = ?", id).Exec(ctx)
+		if database.IsUniqueViolation(err, roleNameConstraint) {
+			return ErrRoleExists.New()
+		}
 		if err != nil {
 			return errors.Wrap(err, "authz: update role")
 		}
@@ -512,17 +554,69 @@ func (s *Store) EnsureRole(ctx context.Context, r Role) (Role, error) {
 	return r, nil
 }
 
+// SeedRole 在 r.Tenant 中按 r.Code 幂等初始化一个可由租户自由编辑或删除的默认角色：
+// 同租户中尚无该 Code 的角色时创建并返回；已存在时直接返回现有角色，不覆盖租户后续修改的名称、说明和权限。
+// r.Code 必须非空，r.ID 不起作用。
+func (s *Store) SeedRole(ctx context.Context, r Role) (Role, error) {
+	if r.Code == "" {
+		return Role{}, ErrInvalid.New(errorx.Field("code"))
+	}
+	if err := s.checkRole(r); err != nil {
+		return Role{}, err
+	}
+	newID, err := uuid.NewV7()
+	if err != nil {
+		return Role{}, errors.Wrap(err, "authz: new id")
+	}
+	perms := normalize(r.Permissions)
+	var out Role
+	err = s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
+		now := time.Now().UTC()
+		row := &roleRow{ID: newID, Tenant: r.Tenant, Code: r.Code, Name: r.Name, Description: r.Description, Timestamps: database.Timestamps{CreatedAt: now}}
+		res, err := tx.NewInsert().Model(row).On("CONFLICT (tenant, code) WHERE code <> '' DO NOTHING").Exec(ctx)
+		if database.IsUniqueViolation(err, roleNameConstraint) {
+			return ErrRoleExists.New()
+		}
+		if err != nil {
+			return errors.Wrap(err, "authz: insert role")
+		}
+		if n, err := res.RowsAffected(); err != nil {
+			return errors.Wrap(err, "authz: insert role")
+		} else if n == 1 {
+			if err := setPermissions(ctx, tx, newID, perms); err != nil {
+				return err
+			}
+			out = r
+			out.ID, out.Permissions = newID.String(), perms
+			return nil
+		}
+		roles, err := loadRoles(ctx, tx, tx.NewSelect().Model((*roleRow)(nil)).Where("tenant = ?", r.Tenant).Where("code = ?", r.Code))
+		if err != nil {
+			return err
+		}
+		if len(roles) == 0 {
+			return ErrRoleNotFound.New()
+		}
+		out = roles[0]
+		return nil
+	})
+	if err != nil {
+		return Role{}, err
+	}
+	return out, nil
+}
+
 // Roles 返回 tenant 中可以分配的角色：全局角色，以及 tenant 自定义的角色（tenant 为空时只有全局角色），
-// 全局角色在前，各自按名称排序。
+// 全局角色在前，各自按名称（未设置名称时按 Code）排序。
 func (s *Store) Roles(ctx context.Context, tenant string) ([]Role, error) {
 	q := s.db.NewSelect().Model((*roleRow)(nil)).Where("tenant IN (?)", bun.List([]string{"", tenant}))
-	return s.loadRoles(ctx, q)
+	return loadRoles(ctx, s.db, q)
 }
 
 // loadRoles 执行选择 authz_roles 的查询 q，并加载每个角色的权限。
-func (s *Store) loadRoles(ctx context.Context, q *bun.SelectQuery) ([]Role, error) {
+func loadRoles(ctx context.Context, db bun.IDB, q *bun.SelectQuery) ([]Role, error) {
 	var rows []roleRow
-	if err := q.OrderExpr("tenant, name").Scan(ctx, &rows); err != nil {
+	if err := q.OrderExpr("tenant, COALESCE(NULLIF(name, ''), code)").Scan(ctx, &rows); err != nil {
 		return nil, errors.Wrap(err, "authz: load roles")
 	}
 	if len(rows) == 0 {
@@ -533,7 +627,7 @@ func (s *Store) loadRoles(ctx context.Context, q *bun.SelectQuery) ([]Role, erro
 		ids[i] = r.ID
 	}
 	var perms []permissionRow
-	err := s.db.NewSelect().Model(&perms).Where("role_id IN (?)", bun.List(ids)).OrderExpr("permission").Scan(ctx)
+	err := db.NewSelect().Model(&perms).Where("role_id IN (?)", bun.List(ids)).OrderExpr("permission").Scan(ctx)
 	if err != nil {
 		return nil, errors.Wrap(err, "authz: load permissions")
 	}
@@ -543,7 +637,7 @@ func (s *Store) loadRoles(ctx context.Context, q *bun.SelectQuery) ([]Role, erro
 	}
 	roles := make([]Role, len(rows))
 	for i, r := range rows {
-		roles[i] = Role{ID: r.ID.String(), Tenant: r.Tenant, Name: r.Name, Description: r.Description, Permissions: byRole[r.ID]}
+		roles[i] = Role{ID: r.ID.String(), Tenant: r.Tenant, Code: r.Code, Name: r.Name, Description: r.Description, Permissions: byRole[r.ID]}
 	}
 	return roles, nil
 }
@@ -613,13 +707,23 @@ func lengthPrefixed(parts ...string) string {
 	return b.String()
 }
 
-// checkRole 检查角色的租户、名称和权限。租户自定义角色不能授予平台域（identity.DomainPlatform）权限。
+// checkRole 检查角色的租户、标识、名称和权限。租户自定义角色不能授予平台域（identity.DomainPlatform）权限。
+// Code 和 Name 至少填一个，填写的值不含空白。
 func (s *Store) checkRole(r Role) error {
 	if r.Tenant == AllTenants {
 		return ErrInvalid.New(errorx.Field("tenant"))
 	}
-	if err := checkName(r.Name, "name"); err != nil {
-		return err
+	if r.Code != "" {
+		if err := checkName(r.Code, "code"); err != nil {
+			return err
+		}
+	}
+	if r.Name != "" {
+		if err := checkName(r.Name, "name"); err != nil {
+			return err
+		}
+	} else if r.Code == "" {
+		return ErrInvalid.New(errorx.Field("name"))
 	}
 	for _, p := range r.Permissions {
 		if !s.known(p) {
