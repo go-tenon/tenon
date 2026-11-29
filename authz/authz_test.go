@@ -616,3 +616,79 @@ func TestActionWildcardRoles(t *testing.T) {
 		t.Fatalf("unmatched *:delete = %v, want ErrInvalid", err)
 	}
 }
+
+// TestRoleCodeAndSeed 验证角色的稳定标识 Code：支持 Name 留空、按 Code 查找、EnsureRole 覆盖更新、
+// SeedRole 幂等初始化且保留租户修改，以及 UpdateRole 保持 Code 不变。
+func TestRoleCodeAndSeed(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	s := authz.NewStore(dbtest.Open(t, authz.Migrations()), catalog)
+
+	// 全局预置角色使用 Code 且 Name/Description 留空，由应用层按 Code 本地化。
+	owner, err := s.EnsureRole(ctx, authz.Role{Code: "owner", Permissions: []string{"*"}})
+	if err != nil || owner.Code != "owner" || owner.Name != "" {
+		t.Fatalf("EnsureRole by code: %+v, %v", owner, err)
+	}
+	// EnsureRole 按 Code 更新权限与说明。
+	owner2, err := s.EnsureRole(ctx, authz.Role{Code: "owner", Description: "所有者", Permissions: []string{"articles:*"}})
+	if err != nil || owner2.ID != owner.ID || owner2.Description != "所有者" || !slices.Equal(owner2.Permissions, []string{"articles:*"}) {
+		t.Fatalf("EnsureRole update by code: %+v, %v", owner2, err)
+	}
+	if got, err := s.RoleByCode(ctx, "owner", ""); err != nil || got.ID != owner.ID {
+		t.Fatalf("RoleByCode global: %+v, %v", got, err)
+	}
+
+	// 租户初始角色通过 SeedRole 按 Code 创建，支持 Name/Description 留空。
+	admin, err := s.SeedRole(ctx, authz.Role{Tenant: "acme", Code: "admin", Permissions: []string{"members:manage", "articles:*"}})
+	if err != nil || admin.Code != "admin" || admin.Name != "" {
+		t.Fatalf("SeedRole admin: %+v, %v", admin, err)
+	}
+	agent, err := s.SeedRole(ctx, authz.Role{Tenant: "acme", Code: "agent", Permissions: []string{"articles:read"}})
+	if err != nil || agent.Code != "agent" || agent.Name != "" {
+		t.Fatalf("SeedRole agent: %+v, %v", agent, err)
+	}
+
+	// 同一租户中允许多个 Name 为空、Code 不同的角色共存，RoleByCode 精确命中。
+	if got, err := s.RoleByCode(ctx, "agent", "acme"); err != nil || got.ID != agent.ID {
+		t.Fatalf("RoleByCode tenant: %+v, %v", got, err)
+	}
+	if _, err := s.RoleByCode(ctx, "owner", "acme"); !errors.Is(err, authz.ErrRoleNotFound) {
+		t.Fatalf("RoleByCode global in tenant = %v, want ErrRoleNotFound", err)
+	}
+	if _, err := s.RoleByCode(ctx, "", "acme"); !errors.Is(err, authz.ErrRoleNotFound) {
+		t.Fatalf("RoleByCode empty = %v, want ErrRoleNotFound", err)
+	}
+	if _, err := s.RoleByName(ctx, "", "acme"); !errors.Is(err, authz.ErrRoleNotFound) {
+		t.Fatalf("RoleByName empty = %v, want ErrRoleNotFound", err)
+	}
+
+	// RoleNames 在 Name 为空时退回 Code。
+	names, err := s.RoleNames(ctx, "acme", []string{owner.ID, agent.ID})
+	if err != nil || names[owner.ID] != "owner" || names[agent.ID] != "agent" {
+		t.Fatalf("RoleNames fallback to code: %v, %v", names, err)
+	}
+
+	// 租户修改角色权限和名称时，Code 保持不变；再次 SeedRole 不会覆盖租户修改。
+	updated, err := s.UpdateRole(ctx, authz.Role{ID: agent.ID, Name: "专员", Description: "定制说明", Permissions: []string{"articles:*"}}, "acme")
+	if err != nil || updated.Code != "agent" || updated.Name != "专员" {
+		t.Fatalf("UpdateRole keeps code: %+v, %v", updated, err)
+	}
+	seededAgain, err := s.SeedRole(ctx, authz.Role{Tenant: "acme", Code: "agent", Permissions: []string{"articles:read"}})
+	if err != nil || seededAgain.ID != agent.ID || seededAgain.Name != "专员" || !slices.Equal(seededAgain.Permissions, []string{"articles:*"}) {
+		t.Fatalf("SeedRole must not overwrite tenant edits: %+v, %v", seededAgain, err)
+	}
+
+	// 校验错误：SeedRole 缺少 Code、CreateRole 重复 Code、Code 与 Name 均为空。
+	if _, err := s.SeedRole(ctx, authz.Role{Tenant: "acme", Name: "x"}); !errors.Is(err, authz.ErrInvalid) {
+		t.Fatalf("SeedRole without code = %v, want ErrInvalid", err)
+	}
+	if _, err := s.CreateRole(ctx, authz.Role{Tenant: "acme", Code: "admin", Name: "dup"}); !errors.Is(err, authz.ErrRoleExists) {
+		t.Fatalf("CreateRole duplicate code = %v, want ErrRoleExists", err)
+	}
+	if _, err := s.CreateRole(ctx, authz.Role{Tenant: "acme"}); !errors.Is(err, authz.ErrInvalid) {
+		t.Fatalf("CreateRole empty name and code = %v, want ErrInvalid", err)
+	}
+	if _, err := s.CreateRole(ctx, authz.Role{Tenant: "acme", Code: "bad code"}); !errors.Is(err, authz.ErrInvalid) {
+		t.Fatalf("CreateRole spaced code = %v, want ErrInvalid", err)
+	}
+}

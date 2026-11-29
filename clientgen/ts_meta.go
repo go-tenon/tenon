@@ -215,9 +215,9 @@ export const messages = {
 	return b.String()
 }
 
-// permissionsTS 生成 permissions.ts：权限目录（x-tenon-permissions）和每个接口要求的权限（x-required-permissions）。
+// permissionsTS 生成 permissions.ts：权限目录（x-tenon-permissions）、各语言权限说明（permissionLabels）和每个接口要求的权限（x-required-permissions）。
 // 设置了权限目录时，接口要求的权限必须都在目录中。
-func (t *tsGen) permissionsTS() (string, error) {
+func (t *tsGen) permissionsTS(templates map[string]map[string]string, defaultLang string) (string, error) {
 	catalog, _ := t.api.OpenAPI().Extensions["x-tenon-permissions"].([]identity.Permission)
 	desc := map[string]string{}
 	for _, p := range catalog {
@@ -243,11 +243,31 @@ func (t *tsGen) permissionsTS() (string, error) {
 		}
 		return "[" + strings.Join(quoted, ", ") + "]"
 	})
+	names := slices.Sorted(maps.Keys(desc))
 	b.WriteString("/** 权限目录：权限名和说明，来自 rest.Options.Permissions，以及接口要求的权限。 */\nexport const permissions = {\n")
-	for _, name := range slices.Sorted(maps.Keys(desc)) {
+	for _, name := range names {
 		b.WriteString("  " + strconv.Quote(name) + ": " + strconv.Quote(desc[name]) + ",\n")
 	}
 	b.WriteString("} as const\n\n/** 权限名。 */\nexport type Permission = keyof typeof permissions\n\n")
+	b.WriteString("/** 权限说明按语言映射，取自翻译文件 permission.<权限名>，源语言无译文时退回目录说明。 */\nexport const permissionLabels = {\n")
+	if len(names) > 0 {
+		for _, lang := range candidateLanguages(templates, defaultLang) {
+			var entries []string
+			for _, name := range names {
+				label := templates[lang]["permission."+name]
+				if label == "" && lang == defaultLang {
+					label = desc[name]
+				}
+				if label != "" {
+					entries = append(entries, strconv.Quote(name)+": "+strconv.Quote(label))
+				}
+			}
+			if len(entries) > 0 {
+				b.WriteString("  " + strconv.Quote(lang) + ": { " + strings.Join(entries, ", ") + " },\n")
+			}
+		}
+	}
+	b.WriteString("} as const\n\n")
 	b.WriteString("/** 每个接口要求的权限，调用者必须全部具备；没有列出的接口不要求权限。 */\nexport const required = {\n")
 	b.WriteString(routes.String())
 	b.WriteString("} as const satisfies Record<string, readonly Permission[] | Record<string, readonly Permission[]>>\n")
