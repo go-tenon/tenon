@@ -24,4 +24,11 @@ describe("主题组件默认配置", () => {
       })
     }
   })
+
+  it("所有预设均使用独立的 tn-active 按下态类名", () => {
+    for (const preset of PRESETS) {
+      const theme = createUiTheme({ preset })
+      expect(theme.activeClassName).toBe("tn-active")
+    }
+  })
 })
