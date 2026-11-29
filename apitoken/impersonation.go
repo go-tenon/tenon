@@ -23,6 +23,7 @@ func (s *Store) Impersonate(ctx context.Context, actor identity.Subject, target 
 	if err != nil {
 		return "", err
 	}
+	dev := resolveDevice(ctx, opt.Device)
 	now := time.Now().UTC()
 	end := now.Add(lifetime)
 	sub := identity.Subject{Type: target.Type, ID: target.ID, Impersonator: actor.Ref()}
@@ -34,8 +35,8 @@ func (s *Store) Impersonate(ctx context.Context, actor identity.Subject, target 
 		Reason:      reason,
 		IdleTimeout: int64(idle / time.Second),
 		EndsAt:      end,
-		IP:          opt.Device.IP,
-		UserAgent:   truncate(opt.Device.UserAgent, maxUserAgent),
+		IP:          dev.IP,
+		UserAgent:   truncate(dev.UserAgent, maxUserAgent),
 		ExpiresAt:   deadline(end, idle, now),
 	}
 	return s.issue(ctx, sub, r, now)
@@ -108,6 +109,7 @@ func (s *Store) ExchangeImpersonationTicket(ctx context.Context, ticket string, 
 	target := identity.Ref{Type: identity.SubjectType(tr.SubjectType), ID: tr.SubjectID}
 	actor := identity.Ref{Type: identity.SubjectType(tr.ImpersonatorType), ID: tr.ImpersonatorID}
 	sub := identity.Subject{Type: target.Type, ID: target.ID, Impersonator: actor}
+	d = resolveDevice(ctx, d)
 	r := &row{
 		Kind:        KindImpersonation,
 		Tenant:      tr.Tenant,

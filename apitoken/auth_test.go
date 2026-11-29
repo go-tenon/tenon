@@ -115,3 +115,37 @@ func TestRequireConfirmed(t *testing.T) {
 		}
 	})
 }
+
+func TestLoginDeviceFallbackFromContext(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	ctx := identity.WithClient(context.Background(), identity.Client{
+		IP:        "203.0.113.42",
+		UserAgent: "TenonApp/2.0",
+	})
+	if _, err := s.Login(ctx, alice, apitoken.Device{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Login(ctx, alice, apitoken.Device{IP: "198.51.100.1"}); err != nil {
+		t.Fatal(err)
+	}
+	list, err := s.List(ctx, alice)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(list) != 2 {
+		t.Fatalf("tokens = %d, want 2", len(list))
+	}
+	var sawFallback, sawOverride bool
+	for _, tok := range list {
+		if tok.IP == "203.0.113.42" && tok.UserAgent == "TenonApp/2.0" {
+			sawFallback = true
+		}
+		if tok.IP == "198.51.100.1" && tok.UserAgent == "TenonApp/2.0" {
+			sawOverride = true
+		}
+	}
+	if !sawFallback || !sawOverride {
+		t.Fatalf("unexpected tokens: %+v", list)
+	}
+}

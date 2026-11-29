@@ -152,3 +152,24 @@ feature.mode.force_on: Force enabled
 feature.mode.force_off: Force disabled
 feature.mode.percent: Percentage rollout
 activity.actor.system: System
+login.event.signed_in: Signed in
+login.event.sign_in_failed: Sign-in failed
+login.event.signed_out: Signed out
+login.event.password_reset: Password reset
+login.event.two_factor_enabled: Two-factor enabled
+login.event.two_factor_disabled: Two-factor disabled
+login.method.password: Password
+login.method.email: Email code
+login.method.phone: SMS code
+login.method.totp: Authenticator
+login.method.recovery: Recovery code
+login.method.passkey: Passkey
+login.method.idp_mfa: IdP MFA
+login.reason.invalid_identifier: Invalid identifier
+login.reason.unknown_identifier: Account not found
+login.reason.wrong_password: Wrong password
+login.reason.rate_limited: Too many attempts
+login.reason.method_not_allowed: Sign-in method not allowed
+login.reason.invalid_code: Invalid or expired code
+login.reason.invalid_proof: Verification expired or attempts exceeded
+login.reason.account_rejected: Account rejected

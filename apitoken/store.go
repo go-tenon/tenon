@@ -54,11 +54,23 @@ const (
 	MaxTicketTTL                    = 5 * time.Minute
 )
 
-// Device 描述登录 token 所在的设备，用于设备列表。
+// Device 描述登录 token 所在的设备，用于设备列表。IP 或 UserAgent 为空时自动从 identity.ClientFromContext(ctx) 读取。
 type Device struct {
 	Remember  bool   // 登录时选择了“记住我”，空闲时长使用 Config.RememberIdleTimeout。
 	IP        string // 登录请求的客户端地址。
 	UserAgent string // 登录请求的 User-Agent，超过 255 个字符时截断。
+}
+
+// resolveDevice 用 ctx 中的客户端信息补齐 d 中未显式指定的 IP 和 UserAgent。
+func resolveDevice(ctx context.Context, d Device) Device {
+	c := identity.ClientFromContext(ctx)
+	if d.IP == "" {
+		d.IP = c.IP
+	}
+	if d.UserAgent == "" {
+		d.UserAgent = c.UserAgent
+	}
+	return d
 }
 
 // Impersonation 描述一次代为登录会话的参数。
@@ -244,6 +256,7 @@ func (s *Store) Login(ctx context.Context, sub identity.Subject, d Device) (stri
 	if err != nil {
 		return "", err
 	}
+	d = resolveDevice(ctx, d)
 	idle, end := s.cfg.idle(d.Remember), now.Add(s.cfg.Lifetime)
 	r := &row{
 		AuthMethods: methods,
