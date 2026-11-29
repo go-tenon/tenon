@@ -152,3 +152,24 @@ feature.mode.force_on: 强制开启
 feature.mode.force_off: 强制关闭
 feature.mode.percent: 按比例放量
 activity.actor.system: 系统
+login.event.signed_in: 登录成功
+login.event.sign_in_failed: 登录失败
+login.event.signed_out: 退出登录
+login.event.password_reset: 重置密码
+login.event.two_factor_enabled: 启用二次验证
+login.event.two_factor_disabled: 关闭二次验证
+login.method.password: 密码
+login.method.email: 邮箱验证码
+login.method.phone: 短信验证码
+login.method.totp: 验证器
+login.method.recovery: 恢复码
+login.method.passkey: 通行密钥
+login.method.idp_mfa: IdP 多因素
+login.reason.invalid_identifier: 登录标识格式不正确
+login.reason.unknown_identifier: 账号不存在
+login.reason.wrong_password: 密码错误
+login.reason.rate_limited: 尝试过于频繁，已触发限流
+login.reason.method_not_allowed: 登录策略不允许该方式
+login.reason.invalid_code: 验证码不正确或已过期
+login.reason.invalid_proof: 登录验证已过期或超过尝试上限
+login.reason.account_rejected: 账号状态不允许登录

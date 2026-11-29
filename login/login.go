@@ -201,15 +201,38 @@ const (
 )
 
 // signedIn 返回登录成功的结果，主体的 Auth 记下这次通过的验证方式；签发前调用 Options.Resolve。
-func (r *Realm) signedIn(ctx context.Context, id, tenant string, methods ...string) (Outcome, error) {
+// Resolve 拒绝时记录一条登录失败事件，成功后记录一条登录成功事件。
+func (r *Realm) signedIn(ctx context.Context, id, tenant string, ident Identifier, methods ...string) (Outcome, error) {
+	joined := strings.Join(methods, " ")
 	sub := identity.Subject{Type: r.opts.Type, ID: id, Tenant: tenant, Auth: identity.Auth{Methods: methods, Time: r.now().UTC()}}
 	if resolve := r.opts.Resolve; resolve != nil {
 		resolved, err := resolve(ctx, sub)
 		if err != nil {
+			if recErr := r.recordEvent(ctx, r.db, Event{
+				Tenant:         tenant,
+				SubjectID:      id,
+				Event:          EventSignInFailed,
+				Method:         joined,
+				Reason:         resolveFailureReason(err),
+				IdentifierKind: ident.Kind,
+				Identifier:     ident.Value,
+			}); recErr != nil {
+				return Outcome{}, recErr
+			}
 			return Outcome{}, err
 		}
 		resolved.Type, resolved.ID, resolved.Tenant, resolved.Auth = sub.Type, sub.ID, sub.Tenant, sub.Auth
 		sub = resolved
+	}
+	if err := r.recordEvent(ctx, r.db, Event{
+		Tenant:         tenant,
+		SubjectID:      id,
+		Event:          EventSignedIn,
+		Method:         joined,
+		IdentifierKind: ident.Kind,
+		Identifier:     ident.Value,
+	}); err != nil {
+		return Outcome{}, err
 	}
 	return Outcome{Subject: sub}, nil
 }

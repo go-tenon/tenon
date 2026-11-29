@@ -192,12 +192,25 @@ func (r *Realm) VerifyCode(ctx context.Context, requestID, code string) (Outcome
 	}
 	if c.Purpose == SignIn && c.SubjectID != "" {
 		if _, err := r.allow(ctx, c.Kind); err != nil {
+			if errors.Is(err, ErrMethodNotAllowed) {
+				if recErr := r.recordEvent(ctx, r.db, Event{
+					Tenant:         c.Tenant,
+					SubjectID:      c.SubjectID,
+					Event:          EventSignInFailed,
+					Method:         c.Kind,
+					Reason:         ReasonMethodNotAllowed,
+					IdentifierKind: c.Kind,
+					Identifier:     c.Value,
+				}); recErr != nil {
+					return Outcome{}, recErr
+				}
+			}
 			return Outcome{}, err
 		}
 		if err := r.use(ctx, c); err != nil {
 			return Outcome{}, err
 		}
-		return r.authenticated(ctx, r.db, c.SubjectID, c.Tenant, true, c.Kind)
+		return r.authenticated(ctx, r.db, c.SubjectID, c.Tenant, true, c.identifier(), c.Kind)
 	}
 	secret := token()
 	n, err := affected(r.db.NewUpdate().Model((*challengeRow)(nil)).
@@ -236,6 +249,19 @@ func (r *Realm) attempt(ctx context.Context, requestID, code string, accept func
 		return nil, errors.Wrap(err, "login: count attempt")
 	}
 	if n == 0 || !r.codeMatches(rid, code, c.CodeHash) {
+		if c.Purpose == SignIn {
+			if recErr := r.recordEvent(ctx, r.db, Event{
+				Tenant:         c.Tenant,
+				SubjectID:      c.SubjectID,
+				Event:          EventSignInFailed,
+				Method:         c.Kind,
+				Reason:         ReasonInvalidCode,
+				IdentifierKind: c.Kind,
+				Identifier:     c.Value,
+			}); recErr != nil {
+				return nil, recErr
+			}
+		}
 		return nil, ErrInvalidCode.New()
 	}
 	return &c, nil
@@ -317,6 +343,7 @@ type Registration struct {
 	out     Outcome // 需要先启用二次验证时是 Outcome.Enroll
 	subject string
 	tenant  string
+	ident   Identifier
 	methods []string
 }
 
@@ -368,11 +395,11 @@ func (r *Realm) Register(ctx context.Context, db bun.IDB, proof string, ref iden
 			return Registration{}, err
 		}
 	}
-	out, more, err := r.secondFactor(ctx, db, ref.ID, c.Tenant, false, []string{c.Kind})
+	out, more, err := r.secondFactor(ctx, db, ref.ID, c.Tenant, false, c.identifier(), []string{c.Kind})
 	if err != nil {
 		return Registration{}, err
 	}
-	done := Registration{realm: r, subject: ref.ID, tenant: c.Tenant, methods: []string{c.Kind}}
+	done := Registration{realm: r, subject: ref.ID, tenant: c.Tenant, ident: c.identifier(), methods: []string{c.Kind}}
 	if more {
 		done.out = out
 	}
@@ -389,7 +416,7 @@ func (r *Realm) CompleteRegister(ctx context.Context, reg Registration) (Outcome
 	if reg.out.Enroll != "" {
 		return reg.out, nil
 	}
-	return r.signedIn(ctx, reg.subject, reg.tenant, reg.methods...)
+	return r.signedIn(ctx, reg.subject, reg.tenant, reg.ident, reg.methods...)
 }
 
 // ResetPassword 用 Reset 的完成凭证设置新密码，按 Policy.PasswordPolicy 检查；接收验证码的标识同时标为已验证，
@@ -425,6 +452,16 @@ func (r *Realm) ResetPassword(ctx context.Context, proof, password string) (iden
 		return identity.Ref{}, err
 	}
 	if err := r.opts.Attempts.Reset(ctx, r.limitKey(c.Tenant, c.identifier())); err != nil {
+		return identity.Ref{}, err
+	}
+	if err := r.recordEvent(ctx, r.db, Event{
+		Tenant:         c.Tenant,
+		SubjectID:      c.SubjectID,
+		Event:          EventPasswordReset,
+		Method:         c.Kind,
+		IdentifierKind: c.Kind,
+		Identifier:     c.Value,
+	}); err != nil {
 		return identity.Ref{}, err
 	}
 	return identity.Ref{Type: r.opts.Type, ID: c.SubjectID}, nil

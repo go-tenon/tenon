@@ -20,6 +20,7 @@ import (
 
 	"github.com/go-tenon/tenon/v2/acquire"
 	"github.com/go-tenon/tenon/v2/i18n"
+	"github.com/go-tenon/tenon/v2/identity"
 	"github.com/go-tenon/tenon/v2/logging"
 )
 
@@ -134,20 +135,19 @@ func NoSniff() func(http.Handler) http.Handler {
 	}
 }
 
-type clientIPKey struct{}
-
-// WithClientIP 返回携带客户端 IP 的 context。
+// WithClientIP 返回携带客户端 IP 的 context，并保留已有的客户端 UserAgent。
 func WithClientIP(ctx context.Context, ip string) context.Context {
-	return context.WithValue(ctx, clientIPKey{}, ip)
+	c := identity.ClientFromContext(ctx)
+	c.IP = ip
+	return identity.WithClient(ctx, c)
 }
 
 // ClientIPFromContext 从 context 读取由 ClientIP 中间件写入的客户端地址；未经过该中间件时返回空字符串。
 func ClientIPFromContext(ctx context.Context) string {
-	ip, _ := ctx.Value(clientIPKey{}).(string)
-	return ip
+	return identity.ClientFromContext(ctx).IP
 }
 
-// ClientIP 把 r.RemoteAddr 改写为客户端地址，并将清洗后的地址写入请求 context（供 ClientIPFromContext 读取）。
+// ClientIP 把 r.RemoteAddr 改写为客户端地址，并将清洗后的地址与 User-Agent 写入请求 context（供 identity.ClientFromContext 和 ClientIPFromContext 读取）。
 // 只有直连地址属于可信代理时才读取 X-Forwarded-For，并从右向左跳过可信代理；
 // 没有可信代理时始终使用直连地址。cfg 不合法时 panic。
 func ClientIP(cfg ClientIPConfig) func(http.Handler) http.Handler {
@@ -162,8 +162,12 @@ func ClientIP(cfg ClientIPConfig) func(http.Handler) http.Handler {
 					r.RemoteAddr = addr
 				}
 			}
-			if ip := KeyByIP(r); ip != "" {
-				r = r.WithContext(WithClientIP(r.Context(), ip))
+			client := identity.Client{
+				IP:        KeyByIP(r),
+				UserAgent: r.UserAgent(),
+			}
+			if client.IP != "" || client.UserAgent != "" {
+				r = r.WithContext(identity.WithClient(r.Context(), client))
 			}
 			next.ServeHTTP(w, r)
 		})

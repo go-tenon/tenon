@@ -23,6 +23,7 @@ import (
 
 	"github.com/go-tenon/tenon/v2/database"
 	"github.com/go-tenon/tenon/v2/identity"
+	"github.com/go-tenon/tenon/v2/ratelimit"
 )
 
 // purposeTwoFactor 是等待二次验证的登录在 auth_challenges 中的用途，见 Outcome.Pending。
@@ -107,6 +108,11 @@ func (r *Realm) otpauthURI(secret, account string) string {
 // 恢复码只在这里和 RegenerateRecoveryCodes 返回明文，请提示用户妥善保存。
 // 没有正在设置的密钥时返回 ErrTwoFactorDisabled，验证码不正确时返回 ErrInvalidCode。
 func (r *Realm) ConfirmTOTP(ctx context.Context, db bun.IDB, ref identity.Ref, code string) ([]string, error) {
+	return r.confirmTOTP(ctx, db, ref, r.tenant(ctx), code)
+}
+
+// confirmTOTP 确认 TOTP 密钥、生成恢复码并在 db 上写入二次验证启用事件。
+func (r *Realm) confirmTOTP(ctx context.Context, db bun.IDB, ref identity.Ref, tenant, code string) ([]string, error) {
 	if err := r.check(ref); err != nil {
 		return nil, err
 	}
@@ -131,7 +137,19 @@ func (r *Realm) ConfirmTOTP(ctx context.Context, db bun.IDB, ref identity.Ref, c
 	if err != nil {
 		return nil, errors.Wrap(err, "login: confirm totp")
 	}
-	return r.newRecoveryCodes(ctx, db, ref.ID)
+	codes, err := r.newRecoveryCodes(ctx, db, ref.ID)
+	if err != nil {
+		return nil, err
+	}
+	if err := r.recordEvent(ctx, db, Event{
+		Tenant:    tenant,
+		SubjectID: ref.ID,
+		Event:     EventTwoFactorEnabled,
+		Method:    MethodTOTP,
+	}); err != nil {
+		return nil, err
+	}
+	return codes, nil
 }
 
 // RegenerateRecoveryCodes 作废 ref 现有的恢复码并生成新的一组。未启用二次验证时返回 ErrTwoFactorDisabled。
@@ -191,7 +209,22 @@ func (r *Realm) DisableTwoFactor(ctx context.Context, db bun.IDB, ref identity.R
 	if err := r.check(ref); err != nil {
 		return err
 	}
-	return r.forgetTwoFactor(ctx, db, ref.ID)
+	enabled, err := r.enabled(ctx, db, ref.ID)
+	if err != nil {
+		return err
+	}
+	if err := r.forgetTwoFactor(ctx, db, ref.ID); err != nil {
+		return err
+	}
+	if !enabled {
+		return nil
+	}
+	return r.recordEvent(ctx, db, Event{
+		Tenant:    r.tenant(ctx),
+		SubjectID: ref.ID,
+		Event:     EventTwoFactorDisabled,
+		Method:    MethodTOTP,
+	})
 }
 
 // forgetTwoFactor 删除主体的 TOTP 密钥和恢复码。
@@ -269,6 +302,19 @@ func (r *Realm) preparePending(ctx context.Context, pending string, purpose Purp
 		return nil, nil, err
 	}
 	if err := r.attemptPending(ctx, c); err != nil {
+		if errors.Is(err, ErrInvalidProof) {
+			if recErr := r.recordEvent(ctx, r.db, Event{
+				Tenant:         c.Tenant,
+				SubjectID:      c.SubjectID,
+				Event:          EventSignInFailed,
+				Method:         MethodTOTP,
+				Reason:         ReasonInvalidProof,
+				IdentifierKind: c.Kind,
+				Identifier:     c.Value,
+			}); recErr != nil {
+				return nil, nil, recErr
+			}
+		}
 		return nil, nil, err
 	}
 	methods, err := c.methods()
@@ -288,6 +334,19 @@ func (r *Realm) TwoFactor(ctx context.Context, pending, code string) (Outcome, e
 	}
 	key, err := r.allowTwoFactor(ctx, c.SubjectID)
 	if err != nil {
+		if errors.Is(err, ratelimit.ErrExceeded) {
+			if recErr := r.recordEvent(ctx, r.db, Event{
+				Tenant:         c.Tenant,
+				SubjectID:      c.SubjectID,
+				Event:          EventSignInFailed,
+				Method:         MethodTOTP,
+				Reason:         ReasonRateLimited,
+				IdentifierKind: c.Kind,
+				Identifier:     c.Value,
+			}); recErr != nil {
+				return Outcome{}, recErr
+			}
+		}
 		return Outcome{}, err
 	}
 	var method string
@@ -300,12 +359,25 @@ func (r *Realm) TwoFactor(ctx context.Context, pending, code string) (Outcome, e
 		return r.complete(ctx, tx, c)
 	})
 	if err != nil {
+		if errors.Is(err, ErrInvalidCode) {
+			if recErr := r.recordEvent(ctx, r.db, Event{
+				Tenant:         c.Tenant,
+				SubjectID:      c.SubjectID,
+				Event:          EventSignInFailed,
+				Method:         MethodTOTP,
+				Reason:         ReasonInvalidCode,
+				IdentifierKind: c.Kind,
+				Identifier:     c.Value,
+			}); recErr != nil {
+				return Outcome{}, recErr
+			}
+		}
 		return Outcome{}, err
 	}
 	if err := r.opts.Attempts.Reset(ctx, key); err != nil {
 		return Outcome{}, err
 	}
-	return r.signedIn(ctx, c.SubjectID, c.Tenant, append(methods, method)...)
+	return r.signedIn(ctx, c.SubjectID, c.Tenant, c.identifier(), append(methods, method)...)
 }
 
 // pendingData 是等待二次验证的登录记下的第一步验证方式。
@@ -316,17 +388,17 @@ type pendingData struct {
 // authenticated 在身份得到证明后调用，决定是登录成功，还是先完成二次验证（Outcome.Pending）或先启用它（Outcome.Enroll）。
 // methods 是已经通过的验证方式；local 表示由本 Realm 验证（密码、验证码），这时只要启用了二次验证就要求第二步，
 // 第三方登录只在 Policy.RequireTwoFactor 要求时才要求。db 是保存待完成登录的数据库，注册时是应用的事务。
-func (r *Realm) authenticated(ctx context.Context, db bun.IDB, subjectID, tenant string, local bool, methods ...string) (Outcome, error) {
-	out, more, err := r.secondFactor(ctx, db, subjectID, tenant, local, methods)
+func (r *Realm) authenticated(ctx context.Context, db bun.IDB, subjectID, tenant string, local bool, ident Identifier, methods ...string) (Outcome, error) {
+	out, more, err := r.secondFactor(ctx, db, subjectID, tenant, local, ident, methods)
 	if err != nil || more {
 		return out, err
 	}
-	return r.signedIn(ctx, subjectID, tenant, methods...)
+	return r.signedIn(ctx, subjectID, tenant, ident, methods...)
 }
 
 // secondFactor 判断第一步验证通过之后是否还要二次验证（Pending）或先启用二次验证（Enroll）：
 // 需要时 more 为 true，返回对应的 Outcome；不需要时可以直接登录。
-func (r *Realm) secondFactor(ctx context.Context, db bun.IDB, subjectID, tenant string, local bool, methods []string) (out Outcome, more bool, err error) {
+func (r *Realm) secondFactor(ctx context.Context, db bun.IDB, subjectID, tenant string, local bool, ident Identifier, methods []string) (out Outcome, more bool, err error) {
 	if (identity.Auth{Methods: methods}).TwoFactor() {
 		return Outcome{}, false, nil
 	}
@@ -341,17 +413,17 @@ func (r *Realm) secondFactor(ctx context.Context, db bun.IDB, subjectID, tenant 
 	required := p.RequireTwoFactor
 	switch {
 	case enabled && (local || required):
-		pending, err := r.challenge(ctx, db, purposeTwoFactor, subjectID, tenant, methods)
+		pending, err := r.challenge(ctx, db, purposeTwoFactor, subjectID, tenant, ident, methods)
 		return Outcome{Pending: pending}, true, err
 	case required:
-		enroll, err := r.challenge(ctx, db, purposeEnroll, subjectID, tenant, methods)
+		enroll, err := r.challenge(ctx, db, purposeEnroll, subjectID, tenant, ident, methods)
 		return Outcome{Enroll: enroll}, true, err
 	}
 	return Outcome{}, false, nil
 }
 
-// challenge 保存一次待完成的登录（二次验证或启用二次验证），记下已经通过的验证方式，返回交给客户端的凭证。
-func (r *Realm) challenge(ctx context.Context, db bun.IDB, purpose Purpose, subjectID, tenant string, methods []string) (string, error) {
+// challenge 保存一次待完成的登录（二次验证或启用二次验证），记下已经通过的验证方式和登录标识，返回交给客户端的凭证。
+func (r *Realm) challenge(ctx context.Context, db bun.IDB, purpose Purpose, subjectID, tenant string, ident Identifier, methods []string) (string, error) {
 	data, err := json.Marshal(pendingData{Methods: methods})
 	if err != nil {
 		return "", errors.Wrap(err, "login: encode pending login")
@@ -364,6 +436,7 @@ func (r *Realm) challenge(ctx context.Context, db bun.IDB, purpose Purpose, subj
 	now := r.now().UTC()
 	row := &challengeRow{
 		ID: id, Purpose: purpose, SubjectType: string(r.opts.Type), Tenant: tenant, SubjectID: subjectID,
+		Kind: ident.Kind, Value: ident.Value,
 		ProofHash: sha(secret), Data: string(data), ExpiresAt: now.Add(r.opts.ProofTTL), Timestamps: database.Timestamps{CreatedAt: now},
 	}
 	if _, err := db.NewInsert().Model(row).Exec(ctx); err != nil {

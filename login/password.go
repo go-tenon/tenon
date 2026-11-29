@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/cockroachdb/errors"
@@ -11,6 +12,7 @@ import (
 
 	"github.com/go-tenon/tenon/v2/hashing"
 	"github.com/go-tenon/tenon/v2/identity"
+	"github.com/go-tenon/tenon/v2/ratelimit"
 )
 
 // passwordRow 是 auth_passwords 表中的一行：主体的密码哈希。
@@ -29,17 +31,65 @@ type passwordRow struct {
 // 超出时返回 ratelimit.ErrExceeded。标识不存在、没有密码或密码不正确都返回 ErrInvalidCredentials，耗时相同。
 // 成功后如果哈希参数已过时，按当前配置重新哈希。账号启用了二次验证时返回 Outcome.Pending，交给 TwoFactor 完成登录。
 func (r *Realm) Password(ctx context.Context, id Identifier, password string) (Outcome, error) {
+	tenant := r.tenant(ctx)
 	p, err := r.allow(ctx, MethodPassword)
 	if err != nil {
+		if errors.Is(err, ErrMethodNotAllowed) {
+			norm, nerr := id.Normalize()
+			if nerr != nil {
+				norm = Identifier{Kind: id.Kind, Value: strings.TrimSpace(id.Value)}
+			}
+			if recErr := r.recordEvent(ctx, r.db, Event{
+				Tenant:         tenant,
+				Event:          EventSignInFailed,
+				Method:         MethodPassword,
+				Reason:         ReasonMethodNotAllowed,
+				IdentifierKind: norm.Kind,
+				Identifier:     norm.Value,
+			}); recErr != nil {
+				return Outcome{}, recErr
+			}
+		}
 		return Outcome{}, err
 	}
-	id, err = id.Normalize()
-	if err != nil || !slices.Contains(p.PasswordKinds, id.Kind) {
+	norm, err := id.Normalize()
+	if err != nil || !slices.Contains(p.PasswordKinds, norm.Kind) {
+		val := strings.TrimSpace(id.Value)
+		if err == nil {
+			val = norm.Value
+		}
+		if recErr := r.recordEvent(ctx, r.db, Event{
+			Tenant:         tenant,
+			Event:          EventSignInFailed,
+			Method:         MethodPassword,
+			Reason:         ReasonInvalidIdentifier,
+			IdentifierKind: id.Kind,
+			Identifier:     val,
+		}); recErr != nil {
+			return Outcome{}, recErr
+		}
 		return Outcome{}, ErrInvalidCredentials.New()
 	}
-	tenant := r.tenant(ctx)
+	id = norm
 	key := r.limitKey(tenant, id)
 	if err := r.opts.Attempts.Allow(ctx, key); err != nil {
+		if errors.Is(err, ratelimit.ErrExceeded) {
+			owner, oerr := r.owner(ctx, r.db, tenant, id)
+			if oerr != nil {
+				return Outcome{}, oerr
+			}
+			if recErr := r.recordEvent(ctx, r.db, Event{
+				Tenant:         tenant,
+				SubjectID:      owner,
+				Event:          EventSignInFailed,
+				Method:         MethodPassword,
+				Reason:         ReasonRateLimited,
+				IdentifierKind: id.Kind,
+				Identifier:     id.Value,
+			}); recErr != nil {
+				return Outcome{}, recErr
+			}
+		}
 		return Outcome{}, err
 	}
 	owner, err := r.owner(ctx, r.db, tenant, id)
@@ -54,9 +104,35 @@ func (r *Realm) Password(ctx context.Context, id Identifier, password string) (O
 	}
 	if hash == "" {
 		r.opts.Hasher.Check(password, r.dummy())
+		reason := ReasonWrongPassword
+		if owner == "" {
+			reason = ReasonUnknownIdentifier
+		}
+		if recErr := r.recordEvent(ctx, r.db, Event{
+			Tenant:         tenant,
+			SubjectID:      owner,
+			Event:          EventSignInFailed,
+			Method:         MethodPassword,
+			Reason:         reason,
+			IdentifierKind: id.Kind,
+			Identifier:     id.Value,
+		}); recErr != nil {
+			return Outcome{}, recErr
+		}
 		return Outcome{}, ErrInvalidCredentials.New()
 	}
 	if !r.opts.Hasher.Check(password, hash) {
+		if recErr := r.recordEvent(ctx, r.db, Event{
+			Tenant:         tenant,
+			SubjectID:      owner,
+			Event:          EventSignInFailed,
+			Method:         MethodPassword,
+			Reason:         ReasonWrongPassword,
+			IdentifierKind: id.Kind,
+			Identifier:     id.Value,
+		}); recErr != nil {
+			return Outcome{}, recErr
+		}
 		return Outcome{}, ErrInvalidCredentials.New()
 	}
 	if err := r.opts.Attempts.Reset(ctx, key); err != nil {
@@ -67,7 +143,7 @@ func (r *Realm) Password(ctx context.Context, id Identifier, password string) (O
 			return Outcome{}, err
 		}
 	}
-	return r.authenticated(ctx, r.db, owner, tenant, true, MethodPassword)
+	return r.authenticated(ctx, r.db, owner, tenant, true, id, MethodPassword)
 }
 
 // limitKey 是标识在限流器中的 key。

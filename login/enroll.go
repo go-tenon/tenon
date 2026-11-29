@@ -3,6 +3,7 @@ package login
 import (
 	"context"
 
+	"github.com/cockroachdb/errors"
 	"github.com/uptrace/bun"
 
 	"github.com/go-tenon/tenon/v2/identity"
@@ -32,14 +33,27 @@ func (r *Realm) CompleteEnroll(ctx context.Context, enroll, code string) (Outcom
 	var codes []string
 	err = r.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
 		var err error
-		if codes, err = r.ConfirmTOTP(ctx, tx, identity.Ref{Type: r.opts.Type, ID: c.SubjectID}, code); err != nil {
+		if codes, err = r.confirmTOTP(ctx, tx, identity.Ref{Type: r.opts.Type, ID: c.SubjectID}, c.Tenant, code); err != nil {
 			return err
 		}
 		return r.complete(ctx, tx, c)
 	})
 	if err != nil {
+		if errors.Is(err, ErrInvalidCode) {
+			if recErr := r.recordEvent(ctx, r.db, Event{
+				Tenant:         c.Tenant,
+				SubjectID:      c.SubjectID,
+				Event:          EventSignInFailed,
+				Method:         MethodTOTP,
+				Reason:         ReasonInvalidCode,
+				IdentifierKind: c.Kind,
+				Identifier:     c.Value,
+			}); recErr != nil {
+				return Outcome{}, nil, recErr
+			}
+		}
 		return Outcome{}, nil, err
 	}
-	out, err := r.signedIn(ctx, c.SubjectID, c.Tenant, append(methods, MethodTOTP)...)
+	out, err := r.signedIn(ctx, c.SubjectID, c.Tenant, c.identifier(), append(methods, MethodTOTP)...)
 	return out, codes, err
 }

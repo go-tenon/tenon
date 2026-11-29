@@ -57,10 +57,22 @@ func (r *Realm) External(ctx context.Context, ext External) (Outcome, error) {
 	if err != nil {
 		return Outcome{}, err
 	}
+	tenant := r.tenant(ctx)
 	if _, err := r.allow(ctx, id.Kind); err != nil {
+		if errors.Is(err, ErrMethodNotAllowed) {
+			if recErr := r.recordEvent(ctx, r.db, Event{
+				Tenant:         tenant,
+				Event:          EventSignInFailed,
+				Method:         id.Kind,
+				Reason:         ReasonMethodNotAllowed,
+				IdentifierKind: id.Kind,
+				Identifier:     id.Value,
+			}); recErr != nil {
+				return Outcome{}, recErr
+			}
+		}
 		return Outcome{}, err
 	}
-	tenant := r.tenant(ctx)
 	owner, err := r.owner(ctx, r.db, tenant, id)
 	if err != nil {
 		return Outcome{}, err
@@ -75,7 +87,7 @@ func (r *Realm) External(ctx context.Context, ext External) (Outcome, error) {
 		if ext.TwoFactor {
 			methods = append(methods, MethodIdPMFA)
 		}
-		return r.authenticated(ctx, r.db, owner, tenant, false, methods...)
+		return r.authenticated(ctx, r.db, owner, tenant, false, id, methods...)
 	}
 
 	var data externalData

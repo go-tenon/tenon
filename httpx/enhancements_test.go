@@ -13,22 +13,26 @@ import (
 
 	"github.com/go-tenon/tenon/v2/errorx"
 	"github.com/go-tenon/tenon/v2/httpx"
+	"github.com/go-tenon/tenon/v2/identity"
 )
 
 func TestClientIPContextAndProxy(t *testing.T) {
 	t.Parallel()
 
-	// 无可信代理时同样写入直连客户端 IP 到 context
+	// 无可信代理时同样写入直连客户端 IP 与 User-Agent 到 context
 	var gotDirect string
+	var gotClient identity.Client
 	hDirect := httpx.ClientIP(httpx.DefaultClientIPConfig())(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
 		gotDirect = httpx.ClientIPFromContext(r.Context())
+		gotClient = identity.ClientFromContext(r.Context())
 	}))
 	req := httptest.NewRequest(http.MethodGet, "/", nil)
 	req.RemoteAddr = "198.51.100.7:4321"
 	req.Header.Set("X-Forwarded-For", "1.2.3.4")
+	req.Header.Set("User-Agent", "TenonBrowser/1.0")
 	hDirect.ServeHTTP(httptest.NewRecorder(), req)
-	if gotDirect != "198.51.100.7" {
-		t.Fatalf("gotDirect = %q, want 198.51.100.7", gotDirect)
+	if gotDirect != "198.51.100.7" || gotClient != (identity.Client{IP: "198.51.100.7", UserAgent: "TenonBrowser/1.0"}) {
+		t.Fatalf("gotDirect = %q, gotClient = %+v", gotDirect, gotClient)
 	}
 
 	// 有可信代理时先解析 XFF 再写入 context
