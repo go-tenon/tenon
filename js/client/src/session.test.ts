@@ -108,4 +108,33 @@ describe("createSession", () => {
     expect(queryClient.clear).toHaveBeenCalledTimes(3)
     expect(session.scope()).toEqual([])
   })
+
+  it("refresh 重新读取身份：切回另一账号、401 清除身份、并发写入优先保留新身份", async () => {
+    const onSignedOut = vi.fn()
+    const load = vi
+      .fn<() => Promise<{ account: string } | null>>()
+      .mockResolvedValueOnce({ account: "alice" })
+      .mockRejectedValueOnce(unauthorized)
+    const session = createSession({ load, onSignedOut })
+    await session.signIn({ account: "impersonated", tenant: "acme" })
+
+    // 刷新后恢复为普通会话账号，代次递增且重置租户上下文。
+    expect(await session.refresh()).toBe(true)
+    expect(session.identity()).toEqual({ account: "alice" })
+
+    // 刷新遇到 401 时清除身份且不触发 onSignedOut。
+    expect(await session.refresh()).toBe(false)
+    expect(session.signedIn()).toBe(false)
+    expect(onSignedOut).not.toHaveBeenCalled()
+
+    // 刷新期间发生并发登录：保留更新后的身份。
+    let resolve!: (i: { account: string } | null) => void
+    const concurrent = createSession({ load: () => new Promise((r) => (resolve = r)) })
+    await concurrent.signIn({ account: "old" })
+    const refreshing = concurrent.refresh()
+    await concurrent.signIn({ account: "fresh" })
+    resolve({ account: "stale" })
+    expect(await refreshing).toBe(true)
+    expect(concurrent.identity()).toEqual({ account: "fresh" })
+  })
 })
