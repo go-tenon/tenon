@@ -60,4 +60,10 @@ describe("base.css 与 @go-tenon/ui/core 样式完整性", () => {
       expect(stylesCss, `styles.css 重复定义了 ${selector}`).not.toMatch(pattern)
     }
   })
+
+  it("弹出层与下拉菜单在 base.css 中限制最大宽度不超过视口", () => {
+    expect(baseCss).toContain(".mantine-Popover-dropdown")
+    expect(baseCss).toContain(".mantine-Menu-dropdown")
+    expect(baseCss).toContain("max-width: calc(100vw - 16px);")
+  })
 })
