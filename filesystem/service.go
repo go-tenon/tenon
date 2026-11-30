@@ -87,6 +87,11 @@ func (s *Service) WithDB(db bun.IDB) *Service {
 
 // Prepare 登记一个 temporary 文件并分配对象键，供客户端直传。超过 TempTTL 未确认会被回收。
 func (s *Service) Prepare(ctx context.Context, owner identity.Subject, in FileInput) (File, error) {
+	return s.prepare(ctx, owner, in, "")
+}
+
+// prepare 登记一个 temporary 文件；keyExt 非空时优先用它作为对象键的扩展名，保留原始文件名在 Filename 字段。
+func (s *Service) prepare(ctx context.Context, owner identity.Subject, in FileInput, keyExt string) (File, error) {
 	if owner.ID == "" || owner.Type == "" || in.Size < 0 {
 		return File{}, ErrInvalid
 	}
@@ -122,8 +127,12 @@ func (s *Service) Prepare(ctx context.Context, owner identity.Subject, in FileIn
 	}
 	now := time.Now().UTC()
 	expires := now.Add(s.cfg.TempTTL)
+	keyName := name
+	if keyExt != "" {
+		keyName = "f" + keyExt
+	}
 	r := File{
-		ID: id, Disk: in.Disk, Key: objectKey(id, now, name), Filename: name, ContentType: contentType, Size: in.Size,
+		ID: id, Disk: in.Disk, Key: objectKey(id, now, keyName), Filename: name, ContentType: contentType, Size: in.Size,
 		OwnerType: owner.Type, OwnerID: owner.ID, Status: StatusTemporary, ExpiresAt: &expires,
 		Timestamps: database.Timestamps{CreatedAt: now},
 	}
@@ -136,33 +145,116 @@ func (s *Service) Prepare(ctx context.Context, owner identity.Subject, in FileIn
 // Upload 由应用服务器接收正文并写入磁盘，返回 temporary 记录；业务使用时再 Confirm。
 // in.Size 为非负数时严格核对正文长度，不符时返回 ErrInvalid；in.Size 小于 0（如 UnknownSize）时
 // 流式写入未知长度的正文并限制不超过 max_upload_size，写完后把真实字节数回填到记录中。
-// 指定 in.Accept 时在写入后立即校验内容类型、尺寸和体积，不合格时立刻删除对象和记录并返回 ErrNotAccepted。
+// 指定 in.Accept 时在写入存储前先嗅探前 8KB 校验类型并规范化 ContentType，不合格时直接返回 ErrNotAccepted 且不写入对象。
 func (s *Service) Upload(ctx context.Context, owner identity.Subject, in FileInput, body io.Reader) (File, error) {
+	return s.uploadStream(ctx, owner, in, body, false)
+}
+
+// Ingest 由应用服务器流式摄取正文（如外部渠道媒体、服务端生成文件）并直接落盘为 ready 记录：
+// 写入存储前先嗅探前 8KB 执行 Accept 校验与规范化 ContentType，不合规时在 0 字节写入前立即失败；
+// 写入完成后一步转为 ready，不产生额外的对象存储 Stat 与头字节回读请求。
+func (s *Service) Ingest(ctx context.Context, owner identity.Subject, in FileInput, body io.Reader) (File, error) {
+	return s.uploadStream(ctx, owner, in, body, true)
+}
+
+// uploadStream 实现 Upload（ready=false）与 Ingest（ready=true）共用的流式嗅探、写入、进度回调与落库流程。
+func (s *Service) uploadStream(ctx context.Context, owner identity.Subject, in FileInput, body io.Reader, ready bool) (File, error) {
 	if body == nil {
 		return File{}, ErrInvalid
 	}
 	if in.Accept != nil && in.Accept.MaxSize > 0 && in.Size >= 0 && in.Size > int64(in.Accept.MaxSize) {
 		return File{}, errors.Wrapf(ErrNotAccepted, "size %d exceeds %s", in.Size, in.Accept.MaxSize)
 	}
-	if in.RejectActive {
-		var head [512]byte
-		n, err := io.ReadFull(body, head[:])
+
+	// 需要拒绝活跃脚本或校验 Accept 类型时，先在写入存储前读取前 8KB 完成魔数嗅探。
+	var (
+		preDetected  string
+		preMeta      Meta
+		preValidated bool
+		keyExt       string
+	)
+	needSniff := in.RejectActive || (in.Accept != nil && len(in.Accept.Types) > 0)
+	if needSniff {
+		head := make([]byte, sniffBytes)
+		n, err := io.ReadFull(body, head)
 		if err != nil && !errors.Is(err, io.EOF) && !errors.Is(err, io.ErrUnexpectedEOF) {
 			return File{}, errors.Wrap(err, "filesystem: sniff upload")
 		}
-		if isBlockedActiveUpload(in.Filename, in.ContentType, head[:n]) {
+		sample := head[:n]
+		truncated := err == nil
+		if in.RejectActive && isBlockedActiveUpload(in.Filename, in.ContentType, sample) {
 			return File{}, ErrNotAccepted
 		}
-		body = io.MultiReader(bytes.NewReader(head[:n]), body)
+		if in.Accept != nil && len(in.Accept.Types) > 0 {
+			ext := strings.ToLower(path.Ext(strings.TrimSpace(in.Filename)))
+			actual, needsFull := sniffContentType(sample, ext, mediaType(in.ContentType), truncated)
+			if ext != "" && IsActiveExt(ext) {
+				extType := extMIME(ext)
+				if extType == "" || !acceptAllows(in.Accept.Types, extType) {
+					return File{}, errors.Wrapf(ErrNotAccepted, "active extension %s is not accepted", ext)
+				}
+			}
+			if !needsFull {
+				if !acceptAllows(in.Accept.Types, actual) {
+					return File{}, errors.Wrapf(ErrNotAccepted, "content type %s", actual)
+				}
+				preDetected = actual
+				if actual != "" && actual != "application/octet-stream" {
+					in.ContentType = actual
+					// 缺少已知扩展名时按真实 MIME 补齐对象键扩展名；Ingest 模式下同时补齐文件名后缀便于直接下载打开。
+					if ContentTypeByExt(ext) == "" {
+						keyExt = extForMIME(actual)
+						if ready && keyExt != "" && strings.TrimSpace(in.Filename) != "" {
+							in.Filename = strings.TrimSpace(in.Filename) + keyExt
+						}
+					}
+				}
+				if strings.HasPrefix(actual, "image/") {
+					if w, h, ok := sniffImageDimensions(sample, actual); ok {
+						if in.Accept.MaxDimension > 0 && (w > in.Accept.MaxDimension || h > in.Accept.MaxDimension) {
+							return File{}, errors.Wrapf(ErrNotAccepted, "image dimensions %dx%d exceed %d", w, h, in.Accept.MaxDimension)
+						}
+						preMeta = Meta{Width: w, Height: h}
+						preValidated = true
+					}
+				} else {
+					preValidated = true
+				}
+			} else {
+				// OOXML / JSON 需落盘后整包校验；若所有可能类型均不在白名单内则直接拦截。
+				candidates := []string{actual}
+				if ext == ".json" {
+					candidates = append(candidates, "text/plain")
+				} else if ooxmlMIME := builtinExtMIME[ext]; ooxmlMIME != "" {
+					candidates = append(candidates, ooxmlMIME)
+				}
+				allowed := false
+				for _, c := range candidates {
+					if acceptAllows(in.Accept.Types, c) {
+						allowed = true
+						break
+					}
+				}
+				if !allowed {
+					return File{}, errors.Wrapf(ErrNotAccepted, "content type %s", actual)
+				}
+			}
+		}
+		body = io.MultiReader(bytes.NewReader(sample), body)
 	}
+
 	var r File
 	if in.Size >= 0 {
 		var err error
-		r, err = s.Prepare(ctx, owner, in)
+		r, err = s.prepare(ctx, owner, in, keyExt)
 		if err != nil {
 			return File{}, err
 		}
-		if err := s.disks[r.Disk].Put(ctx, r.Key, r.ContentType, &exactReader{r: body, left: r.Size}, r.Size); err != nil {
+		var src io.Reader = &exactReader{r: body, left: r.Size}
+		if in.OnProgress != nil {
+			src = &progressReader{r: src, onProgress: in.OnProgress}
+		}
+		if err := s.disks[r.Disk].Put(ctx, r.Key, r.ContentType, src, r.Size); err != nil {
 			// 磁盘保证失败时不发布对象，记录直接删除；删除失败也会在过期后被回收。
 			_, _ = s.db.NewDelete().Model((*File)(nil)).Where("id = ?", r.ID).Exec(context.WithoutCancel(ctx))
 			return File{}, errors.Wrap(err, "filesystem: upload")
@@ -171,7 +263,7 @@ func (s *Service) Upload(ctx context.Context, owner identity.Subject, in FileInp
 		prep := in
 		prep.Size = 0
 		var err error
-		r, err = s.Prepare(ctx, owner, prep)
+		r, err = s.prepare(ctx, owner, prep, keyExt)
 		if err != nil {
 			return File{}, err
 		}
@@ -181,7 +273,11 @@ func (s *Service) Upload(ctx context.Context, owner identity.Subject, in FileInp
 			maxBytes = int64(in.Accept.MaxSize)
 		}
 		lr := &limitCounter{r: body, max: maxBytes}
-		if err := s.disks[r.Disk].Put(ctx, r.Key, r.ContentType, lr, UnknownSize); err != nil {
+		var src io.Reader = lr
+		if in.OnProgress != nil {
+			src = &progressReader{r: src, onProgress: in.OnProgress}
+		}
+		if err := s.disks[r.Disk].Put(ctx, r.Key, r.ContentType, src, UnknownSize); err != nil {
 			_, _ = s.db.NewDelete().Model((*File)(nil)).Where("id = ?", r.ID).Exec(context.WithoutCancel(ctx))
 			if errors.Is(err, ErrTooLarge) {
 				if limitByAccept {
@@ -202,26 +298,44 @@ func (s *Service) Upload(ctx context.Context, owner identity.Subject, in FileInp
 			r.Size = lr.n
 		}
 	}
-	if in.Accept == nil {
-		return r, nil
-	}
-	detected, meta, err := s.validateAndExtractMeta(ctx, r, *in.Accept)
-	if err != nil {
+
+	cleanupOnErr := func() {
 		bg := context.WithoutCancel(ctx)
 		_ = s.disks[r.Disk].Delete(bg, r.Key)
 		_, _ = s.db.NewDelete().Model((*File)(nil)).Where("id = ?", r.ID).Exec(bg)
-		return File{}, err
 	}
+
+	detected, meta := preDetected, preMeta
+	if in.Accept != nil && !preValidated {
+		var err error
+		detected, meta, err = s.validateAndExtractMeta(ctx, r, *in.Accept)
+		if err != nil {
+			cleanupOnErr()
+			return File{}, err
+		}
+	}
+
 	q := s.db.NewUpdate().Model((*File)(nil)).Where("id = ?", r.ID)
-	if applyDetectedMeta(&r, q, detected, meta) {
+	changed := applyDetectedMeta(&r, q, detected, meta)
+	if ready {
+		q.Set("status = ?", StatusReady).Set("expires_at = NULL")
+		changed = true
+	}
+	if changed {
 		if _, err := q.Exec(ctx); err != nil {
-			bg := context.WithoutCancel(ctx)
-			_ = s.disks[r.Disk].Delete(bg, r.Key)
-			_, _ = s.db.NewDelete().Model((*File)(nil)).Where("id = ?", r.ID).Exec(bg)
-			return File{}, errors.Wrap(err, "filesystem: save detected metadata")
+			cleanupOnErr()
+			return File{}, errors.Wrap(err, "filesystem: save uploaded metadata")
+		}
+		if ready {
+			r.Status, r.ExpiresAt = StatusReady, nil
 		}
 	}
 	return r, nil
+}
+
+// acceptAllows 报告 actual 是否匹配 acceptTypes 中的任意一条规则。
+func acceptAllows(acceptTypes []string, actual string) bool {
+	return slices.ContainsFunc(acceptTypes, func(t string) bool { return typeMatches(t, actual) })
 }
 
 // Confirm 核对对象已完整上传并符合 accept，然后把 temporary 文件转为 ready。重复确认返回原记录，
@@ -636,6 +750,23 @@ func (l *limitCounter) Read(p []byte) (int, error) {
 	}
 	n, err := l.r.Read(p)
 	l.n += int64(n)
+	return n, err
+}
+
+// progressReader 统计流式上传已读取的累计字节数，每次 Read 有进展时回调 onProgress。
+type progressReader struct {
+	r          io.Reader
+	written    int64
+	onProgress func(written int64)
+}
+
+// Read 从 r 读取并累加已读字节数，有字节产出时通知 onProgress。
+func (p *progressReader) Read(b []byte) (int, error) {
+	n, err := p.r.Read(b)
+	if n > 0 {
+		p.written += int64(n)
+		p.onProgress(p.written)
+	}
 	return n, err
 }
 

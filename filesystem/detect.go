@@ -80,6 +80,39 @@ func ContentTypeByExt(ext string) string {
 	return builtinExtMIME[strings.ToLower(ext)]
 }
 
+// canonicalExtByMIME 是规范 MIME 类型到默认小写扩展名的映射，供流前嗅探时为缺少扩展名的对象键补全后缀。
+var canonicalExtByMIME = map[string]string{
+	"image/png":        ".png",
+	"image/jpeg":       ".jpg",
+	"image/webp":       ".webp",
+	"image/gif":        ".gif",
+	"image/bmp":        ".bmp",
+	"video/mp4":        ".mp4",
+	"video/quicktime":  ".mov",
+	"video/webm":       ".webm",
+	"video/x-matroska": ".mkv",
+	"video/x-msvideo":  ".avi",
+	"audio/mpeg":       ".mp3",
+	"audio/mp4":        ".m4a",
+	"audio/ogg":        ".ogg",
+	"audio/webm":       ".webm",
+	"audio/wav":        ".wav",
+	"audio/aac":        ".aac",
+	"audio/flac":       ".flac",
+	"audio/amr":        ".amr",
+	"application/pdf":  ".pdf",
+	"application/zip":  ".zip",
+	"text/plain":       ".txt",
+	"text/csv":         ".csv",
+	"text/markdown":    ".md",
+	"application/json": ".json",
+}
+
+// extForMIME 返回规范 MIME 类型对应的默认小写扩展名，未收录时返回空字符串。
+func extForMIME(contentType string) string {
+	return canonicalExtByMIME[mediaType(contentType)]
+}
+
 // extMIME 返回扩展名 ext 对应的规范 MIME 类型，优先查内置映射表，再回退到系统表。
 func extMIME(ext string) string {
 	ext = strings.ToLower(ext)
@@ -163,18 +196,12 @@ func (s *Service) detectContentType(ctx context.Context, r File) (string, error)
 		return "", errors.Wrap(err, "filesystem: read")
 	}
 	sample := head[:n]
-	actual := mediaType(http.DetectContentType(sample))
-	if markup := detectActiveMarkup(sample); markup != "" {
-		actual = markup
-	}
 	ext := strings.ToLower(path.Ext(r.Key))
 	declared := mediaType(r.ContentType)
-
-	// 音视频容器魔数优先于通用兜底探测，准确区分 MP4/MOV/M4A、WebM 音视频、Ogg 音频与 WAV/MP3/AAC/FLAC。
-	if media := detectMediaType(sample, ext, declared); media != "" {
-		return media, nil
+	actual, needsFull := sniffContentType(sample, ext, declared, int64(n) < r.Size)
+	if !needsFull {
+		return actual, nil
 	}
-
 	// OOXML：ZIP 容器中必须同时包含 [Content_Types].xml 和对应应用的目录，防止普通 ZIP 冒充办公文档。
 	if actual == "application/zip" {
 		if prefix, ok := ooxmlPrefixes[ext]; ok {
@@ -188,39 +215,64 @@ func (s *Service) detectContentType(ctx context.Context, r File) (string, error)
 		}
 		return actual, nil
 	}
+	if ext == ".json" {
+		ok, err := s.isValidJSON(ctx, r)
+		if err != nil {
+			return "", err
+		}
+		if ok {
+			return "application/json", nil
+		}
+		return "text/plain", nil
+	}
+	return actual, nil
+}
+
+// sniffContentType 仅根据前缀字节 sample（最多 sniffBytes）识别真实 MIME 类型。
+// 当类型为需要整包核验的 OOXML（docx/xlsx/pptx）或 JSON 时返回 needsFull=true，由落盘后的全量校验最终定型。
+func sniffContentType(sample []byte, ext, declared string, truncated bool) (actual string, needsFull bool) {
+	actual = mediaType(http.DetectContentType(sample))
+	if markup := detectActiveMarkup(sample); markup != "" {
+		actual = markup
+	}
+
+	// 音视频容器魔数优先于通用兜底探测，准确区分 MP4/MOV/M4A、WebM/MKV、AVI、Ogg 与 WAV/MP3/AAC/FLAC。
+	if media := detectMediaType(sample, ext, declared); media != "" {
+		return media, false
+	}
+
+	if actual == "application/zip" {
+		if _, ok := ooxmlPrefixes[ext]; ok {
+			return actual, true
+		}
+		return actual, false
+	}
 
 	// 旧版 Office：校验 OLE2 复合文档魔数。
 	switch ext {
 	case ".doc", ".xls", ".ppt":
 		if bytes.HasPrefix(sample, ole2Magic) {
-			return builtinExtMIME[ext], nil
+			return builtinExtMIME[ext], false
 		}
 	}
 
 	// 纯文本与结构化文本：拒绝包含 NUL、非法 UTF-8 或 HTML/SVG/XML 等可执行标记的内容。
 	switch ext {
 	case ".txt", ".log", ".csv", ".md", ".json":
-		if IsActiveType(actual) || !isSafeText(sample, int64(n) < r.Size) {
-			return actual, nil
+		if IsActiveType(actual) || !isSafeText(sample, truncated) {
+			return actual, false
 		}
 		if ext == ".json" {
-			ok, err := s.isValidJSON(ctx, r)
-			if err != nil {
-				return "", err
-			}
-			if ok {
-				return "application/json", nil
-			}
-			return "text/plain", nil
+			return "application/json", true
 		}
-		return extMIME(ext), nil
+		return extMIME(ext), false
 	case ".js", ".mjs":
-		if actual == "text/plain" && isSafeText(sample, int64(n) < r.Size) {
-			return "text/javascript", nil
+		if actual == "text/plain" && isSafeText(sample, truncated) {
+			return "text/javascript", false
 		}
 	}
 
-	return actual, nil
+	return actual, false
 }
 
 // detectMediaType 按常见音视频容器的文件头魔数识别规范 MIME 类型；不是已知音视频容器时返回空字符串。
@@ -260,17 +312,27 @@ func detectMediaType(sample []byte, ext, declared string) string {
 		}
 	}
 
-	// EBML / WebM：按轨道编解码器与声明区分 video/webm 与 audio/webm。
-	if len(sample) >= 4 && sample[0] == 0x1A && sample[1] == 0x45 && sample[2] == 0xDF && sample[3] == 0xA3 && bytes.Contains(sample, []byte("webm")) {
-		hasVideo := bytes.Contains(sample, []byte("V_VP8")) ||
-			bytes.Contains(sample, []byte("V_VP9")) ||
-			bytes.Contains(sample, []byte("V_AV1")) ||
-			bytes.Contains(sample, []byte("V_MPEG4"))
-		hasAudio := bytes.Contains(sample, []byte("A_OPUS")) || bytes.Contains(sample, []byte("A_VORBIS"))
-		if !hasVideo && (hasAudio || declared == "audio/webm") {
-			return "audio/webm"
+	// EBML（WebM / Matroska）：按 DocType 与轨道编解码器区分 video/webm、audio/webm 与 video/x-matroska。
+	if len(sample) >= 4 && sample[0] == 0x1A && sample[1] == 0x45 && sample[2] == 0xDF && sample[3] == 0xA3 {
+		if bytes.Contains(sample, []byte("webm")) {
+			hasVideo := bytes.Contains(sample, []byte("V_VP8")) ||
+				bytes.Contains(sample, []byte("V_VP9")) ||
+				bytes.Contains(sample, []byte("V_AV1")) ||
+				bytes.Contains(sample, []byte("V_MPEG4"))
+			hasAudio := bytes.Contains(sample, []byte("A_OPUS")) || bytes.Contains(sample, []byte("A_VORBIS"))
+			if !hasVideo && (hasAudio || declared == "audio/webm") {
+				return "audio/webm"
+			}
+			return "video/webm"
 		}
-		return "video/webm"
+		if bytes.Contains(sample, []byte("matroska")) {
+			return "video/x-matroska"
+		}
+	}
+
+	// RIFF AVI 视频。
+	if len(sample) >= 12 && bytes.Equal(sample[0:4], []byte("RIFF")) && bytes.Equal(sample[8:12], []byte("AVI ")) {
+		return "video/x-msvideo"
 	}
 
 	// Ogg 容器：按首包编解码器签名区分 audio/ogg（Opus/Vorbis/Speex/FLAC）、video/ogg（Theora）与通用 application/ogg。
@@ -413,6 +475,22 @@ func isMP4Brand(brand string) bool {
 		return true
 	}
 	return strings.HasPrefix(brand, "iso") || strings.HasPrefix(brand, "3gp") || strings.HasPrefix(brand, "3g2")
+}
+
+// sniffImageDimensions 直接从已读入内存的前缀字节 sample 中解析图片宽高，无需回读对象存储。
+// 无法从前缀完整解码（如带有超大 EXIF 的 JPEG）时返回 ok=false，由调用方回退到 readImageDimensions。
+func sniffImageDimensions(sample []byte, contentType string) (w, h int, ok bool) {
+	if len(sample) == 0 {
+		return 0, 0, false
+	}
+	if contentType == "image/webp" {
+		return parseWebPDimensions(sample)
+	}
+	cfg, _, err := image.DecodeConfig(bytes.NewReader(sample))
+	if err != nil || cfg.Width <= 0 || cfg.Height <= 0 {
+		return 0, 0, false
+	}
+	return cfg.Width, cfg.Height, true
 }
 
 // readImageDimensions 读取图片文件的像素宽高：支持 PNG、JPEG、GIF（标准库）以及 WebP（VP8/VP8L/VP8X）。

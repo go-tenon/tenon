@@ -46,14 +46,15 @@ type File struct {
 const UnknownSize int64 = -1
 
 // FileInput 描述一个待上传文件。Disk 为空时使用默认磁盘；Size 为非负数时严格核对正文长度，
-// Upload 允许传 UnknownSize（或任意负数）以流式写入未知长度的正文并受 max_upload_size 限制。
+// Upload 与 Ingest 允许传 UnknownSize（或任意负数）以流式写入未知长度的正文并受 max_upload_size 限制。
 type FileInput struct {
 	Disk         string
 	Filename     string
 	ContentType  string
 	Size         int64
-	Accept       *Accept // 非 nil 时在 Upload 完成后立即校验类型与体积，不合格立即删除对象与记录
-	RejectActive bool    // 为 true 时在写入磁盘前拦截可在浏览器直接执行脚本的 HTML、SVG、XML 与 JavaScript 内容
+	Accept       *Accept             // 非 nil 时在写入前先嗅探前 8KB 校验类型并限制体积，不合格时立刻中止而不写入存储
+	RejectActive bool                // 为 true 时在写入磁盘前拦截可在浏览器直接执行脚本的 HTML、SVG、XML 与 JavaScript 内容
+	OnProgress   func(written int64) // 可选：流式写入期间每读取一段正文回调累计已读取字节数
 }
 
 // Accept 描述一种用途接受的文件，由 Confirm 检查。零值只要求文件已完整上传。

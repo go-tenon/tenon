@@ -1181,3 +1181,118 @@ func TestConfirmAMRAndServe(t *testing.T) {
 		t.Fatalf("s3 redirect = %d %v", recS3.Code, recS3.Header())
 	}
 }
+
+// spyDisk 统计磁盘读写调用次数，用于断言流前嗅探与 Ingest 零回读行为。
+type spyDisk struct {
+	filesystem.Disk
+	puts  int
+	stats int
+	opens int
+}
+
+func (d *spyDisk) Put(ctx context.Context, key, contentType string, body io.Reader, size int64) error {
+	d.puts++
+	return d.Disk.Put(ctx, key, contentType, body, size)
+}
+
+func (d *spyDisk) Stat(ctx context.Context, key string) (filesystem.Object, error) {
+	d.stats++
+	return d.Disk.Stat(ctx, key)
+}
+
+func (d *spyDisk) Open(ctx context.Context, key string) (io.ReadCloser, error) {
+	d.opens++
+	return d.Disk.Open(ctx, key)
+}
+
+// TestIngestFailFastAndCanonicalize 验证 Ingest 在写入磁盘前先嗅探前 8KB：不合法类型 0 字节 fail fast，
+// 合法类型自动规范化 ContentType 与对象键扩展名、触发 OnProgress 并一步转为 ready 且不回读磁盘。
+func TestIngestFailFastAndCanonicalize(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	e := newEnv(t)
+	spy := &spyDisk{Disk: e.local}
+	svc, err := filesystem.New(e.db, filesystem.Config{DefaultDisk: "spy", MaxUploadSize: 10 * filesystem.MiB, TempTTL: time.Hour}, map[string]filesystem.Disk{"spy": spy})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	videoAccept := filesystem.Accept{Types: []string{"video/mp4", "video/quicktime", "video/webm"}}
+	before := e.rows(t)
+
+	// 1. Matroska (MKV) 视频在写入磁盘前被前 8KB 嗅探直接拦截，0 次 Put 调用、不落库。
+	mkv := append([]byte{0x1A, 0x45, 0xDF, 0xA3, 0x9F, 0x42, 0x82, 0x88}, []byte("matroska")...)
+	mkv = append(mkv, make([]byte, 32<<10)...)
+	_, err = svc.Ingest(ctx, alice, filesystem.FileInput{
+		Filename: "clip.mkv", ContentType: "video/mp4", Size: int64(len(mkv)), Accept: &videoAccept,
+	}, bytes.NewReader(mkv))
+	if !errors.Is(err, filesystem.ErrNotAccepted) || !strings.Contains(err.Error(), "video/x-matroska") {
+		t.Fatalf("mkv ingest err=%v, want ErrNotAccepted(video/x-matroska)", err)
+	}
+	if spy.puts != 0 || e.rows(t) != before {
+		t.Fatalf("mkv fail-fast violated: puts=%d rows=%d", spy.puts, e.rows(t)-before)
+	}
+
+	// 2. 合法 MP4 缺少扩展名（含日期点号）且声明为 application/octet-stream：一步 ready、对象键补 .mp4、OnProgress 单调到达总长度、0 次回读。
+	mp4 := append([]byte{0x00, 0x00, 0x00, 0x18, 'f', 't', 'y', 'p', 'm', 'p', '4', '2', 0, 0, 0, 0, 'i', 's', 'o', 'm', 'm', 'p', '4', '2'}, bytes.Repeat([]byte{'v'}, 20<<10)...)
+	var progress []int64
+	f, err := svc.Ingest(ctx, alice, filesystem.FileInput{
+		Filename:    "2026.11.30",
+		ContentType: "application/octet-stream",
+		Size:        int64(len(mp4)),
+		Accept:      &videoAccept,
+		OnProgress:  func(written int64) { progress = append(progress, written) },
+	}, bytes.NewReader(mp4))
+	if err != nil {
+		t.Fatalf("mp4 ingest err=%v", err)
+	}
+	if f.Status != filesystem.StatusReady || f.ExpiresAt != nil {
+		t.Fatalf("ingested file status=%q expires=%v, want ready/nil", f.Status, f.ExpiresAt)
+	}
+	if f.ContentType != "video/mp4" || !strings.HasSuffix(f.Key, ".mp4") || f.Filename != "2026.11.30.mp4" {
+		t.Fatalf("ingested file meta = %+v", f)
+	}
+	if spy.puts != 1 || spy.stats != 0 || spy.opens != 0 {
+		t.Fatalf("expected 1 put and 0 readback, got puts=%d stats=%d opens=%d", spy.puts, spy.stats, spy.opens)
+	}
+	if len(progress) == 0 || progress[len(progress)-1] != int64(len(mp4)) {
+		t.Fatalf("progress=%v, want final=%d", progress, len(mp4))
+	}
+	for i := 1; i < len(progress); i++ {
+		if progress[i] < progress[i-1] {
+			t.Fatalf("progress not monotonic: %v", progress)
+		}
+	}
+
+	// 3. 图片经 Ingest 在前 8KB 解出尺寸：超限 0 次 Put 直接失败，合格则直接带尺寸落盘且 0 次回读。
+	var bigBuf bytes.Buffer
+	if err := png.Encode(&bigBuf, image.NewRGBA(image.Rect(0, 0, 300, 200))); err != nil {
+		t.Fatal(err)
+	}
+	imgAccept := filesystem.Accept{Types: []string{"image/png"}, MaxDimension: 128}
+	if _, err := svc.Ingest(ctx, alice, filesystem.FileInput{
+		Filename: "huge.png", ContentType: "image/png", Size: int64(bigBuf.Len()), Accept: &imgAccept,
+	}, bytes.NewReader(bigBuf.Bytes())); !errors.Is(err, filesystem.ErrNotAccepted) {
+		t.Fatalf("oversized dim ingest err=%v, want ErrNotAccepted", err)
+	}
+	if spy.puts != 1 {
+		t.Fatalf("oversized dim should fail before Put, got puts=%d", spy.puts)
+	}
+
+	var okBuf bytes.Buffer
+	if err := png.Encode(&okBuf, image.NewRGBA(image.Rect(0, 0, 24, 18))); err != nil {
+		t.Fatal(err)
+	}
+	imgFile, err := svc.Ingest(ctx, alice, filesystem.FileInput{
+		Filename: "thumb", ContentType: "application/octet-stream", Size: int64(okBuf.Len()), Accept: &imgAccept,
+	}, bytes.NewReader(okBuf.Bytes()))
+	if err != nil {
+		t.Fatalf("ok png ingest err=%v", err)
+	}
+	if imgFile.Status != filesystem.StatusReady || imgFile.Meta.Width != 24 || imgFile.Meta.Height != 18 || !strings.HasSuffix(imgFile.Key, ".png") {
+		t.Fatalf("ingested png = %+v", imgFile)
+	}
+	if spy.puts != 2 || spy.stats != 0 || spy.opens != 0 {
+		t.Fatalf("png ingest expected 0 readback, got puts=%d stats=%d opens=%d", spy.puts, spy.stats, spy.opens)
+	}
+}
