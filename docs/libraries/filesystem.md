@@ -136,7 +136,7 @@ article.CoverID = cover.ID
 ```
 
 - 对象没有完整上传时返回 `filesystem.ErrNotUploaded`。
-- `Types` 非空时按文件内容识别真实类型（图片、常见音视频 `mp4/mov/webm/ogg/mp3/m4a/wav/aac/flac`、PDF、压缩包、Office 文档 `docx/xlsx/pptx/doc/xls/ppt` 及 `txt/log/csv/md/json`），支持 `"image/*"` 按大类匹配与 `"*/*"` 放行任意类型；只校验真实类型匹配 `Types` 且非活跃内容未使用活跃脚本扩展名，确认后自动将规范 MIME 写回 `content_type`。`Accept{}` 只要求文件已经完整上传。
+- `Types` 非空时按文件内容识别真实类型（图片、常见音视频 `mp4/mov/webm/ogg/mp3/m4a/wav/aac/flac`、PDF、压缩包、Office 文档 `docx/xlsx/pptx/doc/xls/ppt` 及 `txt/log/csv/md/json`），支持 `"image/*"` 按大类匹配与 `"*/*"` 放行任意类型；校验真实类型与活跃脚本扩展名均匹配 `Types`，确认后自动将规范 MIME 写回 `content_type`。`Accept{}` 只要求文件已经完整上传。
 - 图片（PNG、JPEG、GIF、WebP）在确认时会自动解析像素宽高写入 `files.meta`（`File.Meta.Width` / `File.Meta.Height`）；设置 `MaxDimension` 后，无法解析出合法尺寸或任一边超过上限的图片会被拒绝。
 - 不符合时返回 `filesystem.ErrNotAccepted`，文件保持 `temporary`，到期后被回收。
 - 只有上传者本人能确认，其他主体和已过期的文件得到 `filesystem.ErrNotFound`：用户不能引用别人上传的文件。重复确认返回同一条记录。

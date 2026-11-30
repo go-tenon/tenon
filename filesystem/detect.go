@@ -214,6 +214,10 @@ func (s *Service) detectContentType(ctx context.Context, r File) (string, error)
 			return "text/plain", nil
 		}
 		return extMIME(ext), nil
+	case ".js", ".mjs":
+		if actual == "text/plain" && isSafeText(sample, int64(n) < r.Size) {
+			return "text/javascript", nil
+		}
 	}
 
 	return actual, nil

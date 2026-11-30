@@ -487,6 +487,8 @@ func TestConfirmAccept(t *testing.T) {
 		"declared jpeg":         {put("cover.png", "image/jpeg", png), images, true, "image/png"},
 		"zero accept":           {put("page.html", "text/html", html), filesystem.Accept{}, true, "text/html"},
 		"wildcard accept":       {put("cover.jpg", "application/octet-stream", png), filesystem.Accept{Types: []string{"*/*"}}, true, "image/png"},
+		"wildcard js":           {put("app.js", "application/octet-stream", "console.log(1)"), filesystem.Accept{Types: []string{"*/*"}}, true, "text/javascript"},
+		"wildcard html snippet": {put("part.html", "text/html", "<div>hi</div>"), filesystem.Accept{Types: []string{"*/*"}}, true, "text/html"},
 		"html disguised as png": {put("cover.png", "image/png", html), images, false, ""},
 		"png named html":        {put("cover.html", "image/png", png), images, false, ""},
 		"type not allowed":      {put("cover.png", "image/png", png), filesystem.Accept{Types: []string{"application/pdf"}}, false, ""},

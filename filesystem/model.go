@@ -58,7 +58,7 @@ type FileInput struct {
 
 // Accept 描述一种用途接受的文件，由 Confirm 检查。零值只要求文件已完整上传。
 type Accept struct {
-	Types        []string // 允许的 MIME 类型，例如 "image/png"、"image/*" 匹配一类，或 "*/*" 放行任意类型并写入探测出的规范 MIME。非空时按文件内容识别真实类型，拒绝用活跃脚本扩展名伪装的非活跃内容。
+	Types        []string // 允许的 MIME 类型，例如 "image/png"、"image/*" 匹配一类，或 "*/*" 放行任意类型并写入探测出的规范 MIME。非空时按文件内容识别真实类型，活跃脚本扩展名对应的类型也必须匹配 Types。
 	MaxSize      ByteSize // 允许的最大字节数，0 表示只受 max_upload_size 限制。
 	MaxDimension int      // 图片允许的最大单边像素数，0 表示不限；大于 0 时图片必须能解析出合法宽高且不超过此值。
 }

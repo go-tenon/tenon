@@ -515,8 +515,11 @@ func (s *Service) checkAccept(ctx context.Context, r File, accept Accept) (strin
 	if !slices.ContainsFunc(accept.Types, func(t string) bool { return typeMatches(t, actual) }) {
 		return "", errors.Wrapf(ErrNotAccepted, "content type %s", actual)
 	}
-	if ext := path.Ext(r.Key); ext != "" && IsActiveExt(ext) && !IsActiveType(actual) {
-		return "", errors.Wrapf(ErrNotAccepted, "active extension %s does not match %s", ext, actual)
+	if ext := path.Ext(r.Key); ext != "" && IsActiveExt(ext) {
+		extType := extMIME(ext)
+		if extType == "" || !slices.ContainsFunc(accept.Types, func(t string) bool { return typeMatches(t, extType) }) {
+			return "", errors.Wrapf(ErrNotAccepted, "active extension %s is not accepted", ext)
+		}
 	}
 	return actual, nil
 }
