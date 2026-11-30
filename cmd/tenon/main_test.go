@@ -388,7 +388,7 @@ func TestAddDeployAndDryRun(t *testing.T) {
 	for name, want := range map[string]string{
 		"deploy/app.yaml":                 "app: blog",
 		"deploy/targets/prod/target.yaml": "- prod.example.com",
-		"deploy/targets/prod/config.yaml": "service: blog",
+		"deploy/targets/prod/config.yaml": "stream-name: blog",
 		"README.md":                       "<!-- tenon:deploy:begin -->",
 	} {
 		b, err := os.ReadFile(name)

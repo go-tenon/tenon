@@ -1,28 +1,26 @@
-# 独立生产配置模板：未显式填写的超时、健康探针过滤等由框架默认值补全。
-# 同目录存在本文件时，tenon deploy 会以 0640 权限同步到远端并自动传入 --config。
+# 生产环境单文件配置模板：复制整个 deploy/example/ 目录为 deploy/targets/<实例名>/ 后填写真实值。
+# 生产默认参数（监听 127.0.0.1:8080、信任同机回环反代 127.0.0.1/32 与 ::1/128、超时、健康探针过滤与日志级别）
+# 由框架与应用 Config.SetDefaults 提供，此处仅填写该实例的必要差异项与凭据。
+# 同目录存在本文件时，tenon deploy 会以 0640 权限同步到远端并作为唯一 --config 传入。
 http:
-  addr: "127.0.0.1:8080"                # 仅监听本机回环，由同机 Nginx/Caddy 反向代理转发
-  public_url: "https://example.com"     # 对外访问地址
-  client_ip:
-    trusted_proxies:
-      - "127.0.0.1/32"                  # 同机反向代理网段，用于还原客户端真实 IP
+  public_url: "https://example.com"     # 该实例对外的访问地址
+  # 同机部署多实例或反代网段不同时再覆写：
+  # addr: "127.0.0.1:8080"
+  # client_ip:
+  #   trusted_proxies:
+  #     - "127.0.0.1/32"
   access_log:
     disabled: true                      # 反向代理已记录访问日志时关闭应用访问日志
 
-logs:
-  level: info
-
-telemetry:
-  service: [[.Slug]]
-  # endpoint: https://o2.example.com/api/default
-  # headers:
-  #   Authorization: Basic <base64(user:password)>
-  #   stream-name: [[.Slug]]            # OpenObserve 目标流名（logs/traces 共用，同名按类型隔离）
-  # browser:
-  #   site: https://o2.example.com
-  #   client_token: <openobserve-rum-client-token>
-  #   organization: default
-  #   environment: production
+# 可选：可观测性（OpenObserve / OpenTelemetry）。service 留空时自动取远端二进制名（即 target 的 instance 名），多实例上报自动隔离。
+# telemetry:
+#   endpoint: https://o2.example.com/api/default
+#   headers:
+#     Authorization: Basic <base64(user:password)>
+#     stream-name: [[.Slug]]            # OpenObserve 目标流名（logs/traces 共用，同名按类型隔离）
+#   browser:
+#     site: https://o2.example.com
+#     client_token: <openobserve-rum-client-token>
 
 # 按项目实际配置结构填写依赖项（密码含 @ 等特殊字符需 URL 编码为 %40）：
 # database:

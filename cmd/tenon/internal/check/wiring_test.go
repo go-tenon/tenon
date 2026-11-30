@@ -44,6 +44,12 @@ func run(ctx context.Context, cfg httpx.Config, ln net.Listener, h http.Handler,
 	op := struct{ MaxBodyBytes int64 }{}
 	op.MaxBodyBytes = 10 << 20
 }
+
+type badConfig struct{ HTTP httpx.Config }
+
+func (c *badConfig) SetDefaults() {
+	c.HTTP.PublicURL = "http://localhost:8080"
+}
 `,
 		"apps/web/src/start.ts": `import { createStart } from "@tanstack/react-start"
 export const startInstance = createStart(() => ({}))
@@ -64,6 +70,7 @@ export const startInstance = createStart(() => ({}))
 		"throwaway pglimit.New(...).Cleanup",
 		"throwaway pglock.New(...).Cleanup",
 		"MaxBodyBytes (10485760) exceeds default 1 MiB",
+		`SetDefaults sets PublicURL to local address "http://localhost:8080"`,
 		"must install requestMiddleware",
 	}
 	if len(found) != len(wantSubstrings) {
