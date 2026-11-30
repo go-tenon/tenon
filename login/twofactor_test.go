@@ -316,3 +316,137 @@ func TestAuthMethods(t *testing.T) {
 		t.Errorf("resolve changed auth: %q", got)
 	}
 }
+
+func TestRotateTOTP(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	e := newRealm(t, login.Options{Issuer: "Desk"})
+	e.account(t, ctx, "c1", "c1@example.com", "correct horse")
+	e.account(t, ctx, "c2", "c2@example.com", "correct horse")
+
+	// 未启用二次验证时不能换绑。
+	_, err := e.realm.RotateTOTP(ctx, e.db, ref("c1"), "c1@example.com")
+	is(t, err, login.ErrTwoFactorDisabled)
+
+	oldAuth, oldCodes := e.enable(t, ctx, "c1")
+	e.enable(t, ctx, "c2")
+
+	rot, err := e.realm.RotateTOTP(ctx, e.db, ref("c1"), "c1@example.com")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rot.Token == "" || rot.Secret == "" || !strings.Contains(rot.URI, "issuer=Desk") {
+		t.Fatalf("rotate=%+v", rot)
+	}
+	newKey, err := base32.StdEncoding.WithPadding(base32.NoPadding).DecodeString(rot.Secret)
+	if err != nil {
+		t.Fatal(err)
+	}
+	newAuth := authenticator{key: newKey, clock: e.clock}
+
+	// 换绑确认前，原有验证器依然可用。
+	if _, err := e.realm.CheckTwoFactor(ctx, ref("c1"), oldAuth.code()); err != nil {
+		t.Fatalf("old authenticator before confirm: %v", err)
+	}
+	e.clock.add(30 * time.Second)
+
+	// 其他账号不能使用 c1 的换绑凭证。
+	_, err = e.realm.ConfirmRotateTOTP(ctx, e.db, ref("c2"), rot.Token, newAuth.code())
+	is(t, err, login.ErrInvalidProof)
+
+	// 错误验证码返回 ErrInvalidCode，不影响原密钥。
+	_, err = e.realm.ConfirmRotateTOTP(ctx, e.db, ref("c1"), rot.Token, "000000")
+	is(t, err, login.ErrInvalidCode)
+
+	// 确认换绑后替换密钥并重新生成恢复码。
+	newCodes, err := e.realm.ConfirmRotateTOTP(ctx, e.db, ref("c1"), rot.Token, newAuth.code())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(newCodes) != 8 || newCodes[0] == oldCodes[0] {
+		t.Fatalf("newCodes=%v", newCodes)
+	}
+
+	// 同一个换绑凭证不能重复使用。
+	_, err = e.realm.ConfirmRotateTOTP(ctx, e.db, ref("c1"), rot.Token, newAuth.code())
+	is(t, err, login.ErrInvalidProof)
+
+	// 换绑后旧验证码与旧恢复码均失效，新验证码可用。
+	e.clock.add(30 * time.Second)
+	_, err = e.realm.CheckTwoFactor(ctx, ref("c1"), oldAuth.code())
+	is(t, err, login.ErrInvalidCode)
+	_, err = e.realm.CheckTwoFactor(ctx, ref("c1"), oldCodes[0])
+	is(t, err, login.ErrInvalidCode)
+	if method, err := e.realm.CheckTwoFactor(ctx, ref("c1"), newAuth.code()); err != nil || method != login.MethodTOTP {
+		t.Fatalf("new authenticator: method=%q err=%v", method, err)
+	}
+	if method, err := e.realm.CheckTwoFactor(ctx, ref("c1"), newCodes[0]); err != nil || method != login.MethodRecovery {
+		t.Fatalf("new recovery code: method=%q err=%v", method, err)
+	}
+}
+
+func TestTwoFactorEnabledMany(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	e := newRealm(t, login.Options{})
+	e.account(t, ctx, "c1", "c1@example.com", "correct horse")
+	e.account(t, ctx, "c2", "c2@example.com", "correct horse")
+	e.account(t, ctx, "c3", "c3@example.com", "correct horse")
+
+	// c1 已确认；c2 仅开始设置尚未确认；c3 未设置。
+	e.enable(t, ctx, "c1")
+	if _, err := e.realm.SetupTOTP(ctx, e.db, ref("c2"), "c2@example.com"); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := e.realm.TwoFactorEnabledMany(ctx, []string{"c1", "c2", "c3"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !got["c1"] || got["c2"] || got["c3"] {
+		t.Fatalf("TwoFactorEnabledMany=%v", got)
+	}
+	empty, err := e.realm.TwoFactorEnabledMany(ctx, nil)
+	if err != nil || len(empty) != 0 {
+		t.Fatalf("empty=%v err=%v", empty, err)
+	}
+}
+
+func TestIssuerForAndPolicy(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	issuer := "DynamicApp"
+	require2FA := true
+	e := newRealm(t, login.Options{
+		Issuer:    "FallbackApp",
+		IssuerFor: func(context.Context) string { return issuer },
+		PolicyFor: func(context.Context) (login.Policy, error) {
+			return login.Policy{RequireTwoFactor: require2FA}, nil
+		},
+	})
+	e.account(t, ctx, "c1", "c1@example.com", "correct horse")
+
+	p, err := e.realm.Policy(ctx)
+	if err != nil || !p.RequireTwoFactor {
+		t.Fatalf("Policy=%+v err=%v", p, err)
+	}
+	setup, err := e.realm.SetupTOTP(ctx, e.db, ref("c1"), "c1@example.com")
+	if err != nil {
+		t.Fatal(err)
+	}
+	u, err := url.Parse(setup.URI)
+	if err != nil || u.Query().Get("issuer") != "DynamicApp" {
+		t.Fatalf("setup=%+v", setup)
+	}
+
+	// IssuerFor 返回空字符串时回退到静态 Issuer。
+	issuer = "   "
+	setup, err = e.realm.SetupTOTP(ctx, e.db, ref("c1"), "c1@example.com")
+	if err != nil {
+		t.Fatal(err)
+	}
+	u, err = url.Parse(setup.URI)
+	if err != nil || u.Query().Get("issuer") != "FallbackApp" {
+		t.Fatalf("fallback setup=%+v", setup)
+	}
+}

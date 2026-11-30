@@ -53,6 +53,7 @@ type Options struct {
 	Crypt        *crypt.Crypt                              // 派生验证码的 HMAC 密钥，验证码随应用密钥轮换。
 	Send         func(ctx context.Context, c Code) error   // 发送验证码，例如发邮件或短信，内容和通道由应用决定。调用 SendCode 时必须设置。
 	Issuer       string                                    // TOTP 验证器中显示的发行者，通常是应用的名称，见 SetupTOTP。
+	IssuerFor    func(ctx context.Context) string          // 按 ctx 返回 TOTP 验证器中显示的发行者，为空时回退到 Issuer；用于发行者来自系统设置的场景。
 	Policy       Policy                                    // 登录策略：是否开放注册、密码规则、是否强制二次验证、允许哪些登录方式。设置了 PolicyFor 时不使用。
 	PolicyFor    func(ctx context.Context) (Policy, error) // 按 ctx 返回登录策略，用于各租户不同的策略，例如读取租户的设置（settings.Group）。PerTenant 时 ctx 中带有登录的租户（identity.TenantFromContext）。返回的错误原样交给调用方。为 nil 时使用 Policy。
 	Resolve      identity.Resolver                         // 在登录成功、签发凭据之前调用一次（注册时在 CompleteRegister 中，事务提交之后），通常与入口的 identity.Accounts 中这套账号的 Resolver 相同：返回错误（例如账号已停用）时登录失败，返回的 Permissions 等字段带入 Outcome.Subject。Type、ID、Tenant 始终取自原主体。为 nil 时跳过。
@@ -129,6 +130,11 @@ type Policy struct {
 	PasswordPolicy   func(password string) error // 检查新密码，不符合时返回错误（通常是 ErrWeakPassword）。默认要求 8 到 128 个字符，并且首尾没有空白。已设置的密码继续有效，新策略只在下次设置密码时检查。Hasher 使用 bcrypt 时，超过 72 字节的密码同样返回 ErrWeakPassword。
 	RequireTwoFactor bool                        // RequireTwoFactor 为 true 时必须使用二次验证，例如运营人员，或者要求成员使用二次验证的租户。这次登录没有经过二次验证（passkey 登录、External.TwoFactor 本身就算）时不签发凭据：账号已经启用二次验证的，返回 Outcome.Pending，第三方登录也是如此；还没有启用的，返回 Outcome.Enroll，先启用再登录，见 EnrollTOTP。
 	Methods          []string                    // 允许的登录方式（password、email、phone、第三方提供方的名称、passkey），nil 表示不限制；不允许的方式返回 ErrMethodNotAllowed，二次验证的第二步始终允许
+}
+
+// Policy 返回 ctx 当前生效的登录策略（含默认值），用于业务层读取是否强制二次验证等配置。
+func (r *Realm) Policy(ctx context.Context) (Policy, error) {
+	return r.policy(ctx)
 }
 
 // policy 返回 ctx 的登录策略，补上默认值。
