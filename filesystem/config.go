@@ -179,12 +179,49 @@ func (c S3Config) MediaOrigin() string {
 	return ""
 }
 
+// UploadOrigin 返回浏览器客户端直传该 S3 磁盘时实际请求的对象存储 API 源（scheme://host）。
+// 未配置桶时返回空字符串；优先使用自定义 Endpoint（虚拟主机样式时拼上桶名前缀），否则使用 AWS 标准域名。
+func (c S3Config) UploadOrigin() string {
+	if c.Bucket == "" {
+		return ""
+	}
+	if o := originOf(c.Endpoint); o != "" {
+		if c.PathStyle {
+			return o
+		}
+		u, _ := url.Parse(o)
+		return u.Scheme + "://" + c.Bucket + "." + u.Host
+	}
+	if c.Region != "" {
+		if c.PathStyle {
+			return "https://s3." + c.Region + ".amazonaws.com"
+		}
+		return "https://" + c.Bucket + ".s3." + c.Region + ".amazonaws.com"
+	}
+	return ""
+}
+
 // MediaOrigins 返回配置中全部磁盘的外部媒体来源（scheme://host，已去重），供内容安全策略（CSP）的 img-src / media-src 使用。
 func (c Config) MediaOrigins() []string {
 	candidates := []string{
 		originOf(c.Disks.Local.PublicURL),
 		c.Disks.S3.MediaOrigin(),
 		c.Disks.S3Private.MediaOrigin(),
+	}
+	var out []string
+	for _, o := range candidates {
+		if o != "" && !slices.Contains(out, o) {
+			out = append(out, o)
+		}
+	}
+	return out
+}
+
+// UploadOrigins 返回配置中全部 S3 磁盘的客户端直传目标源（scheme://host，已去重），供内容安全策略（CSP）的 connect-src 使用。
+func (c Config) UploadOrigins() []string {
+	candidates := []string{
+		c.Disks.S3.UploadOrigin(),
+		c.Disks.S3Private.UploadOrigin(),
 	}
 	var out []string
 	for _, o := range candidates {

@@ -67,6 +67,16 @@ func TestPutSmallAndLarge(t *testing.T) {
 	if got := read(t, disk, "a/small.txt"); string(got) != "hello" {
 		t.Fatalf("small = %q", got)
 	}
+	// OpenRange 按字节区间读取前缀，不拉取完整对象。
+	rc, err := disk.OpenRange(ctx, "a/small.txt", 0, 3)
+	if err != nil {
+		t.Fatalf("open range: %v", err)
+	}
+	head, err := io.ReadAll(rc)
+	_ = rc.Close()
+	if err != nil || string(head) != "hel" {
+		t.Fatalf("open range got=%q err=%v, want hel", head, err)
+	}
 	// 超过一片缓冲，走分片上传；用 HalfReader 模拟不可 seek 的慢速正文。
 	large := bytes.Repeat([]byte("0123456789abcdef"), (40<<20)/16+3)
 	if err := disk.Put(ctx, "a/large.bin", "", iotest.HalfReader(bytes.NewReader(large)), int64(len(large))); err != nil {

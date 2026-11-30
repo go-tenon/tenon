@@ -211,4 +211,51 @@ describe("uploadFile", () => {
     await expect(uploadFile(file(25), s, { fetch, multipartThreshold: 8 })).rejects.toThrow(/ETag/)
     expect(s.multipart.abort).toHaveBeenCalled()
   })
+
+  it("直接传入 FileClient 执行直传与分片上传", async () => {
+    const client = {
+      prepare: vi.fn(async (): Promise<Stored> => ({ id: "f2" })),
+      signPut: vi.fn(async () => signed("https://s3/f2")),
+      multipartCreate: vi.fn(async () => ({ upload_id: "u2", part_size: 10, part_count: 3 })),
+      multipartSignPart: vi.fn(async (_: string, __: string, n: number) => signed(`https://s3/f2?part=${n}`)),
+      multipartComplete: vi.fn(
+        async (id: string, _: string, body: { parts: { number: number; etag: string }[] }): Promise<Stored> => ({
+          id,
+          parts: body.parts,
+        }),
+      ),
+      multipartAbort: vi.fn(async () => {}),
+      upload: vi.fn(async (): Promise<Stored> => ({ id: "fallback" })),
+    }
+    const { fetch } = fakeFetch((url) => response(200, {}, { ETag: `"e${url.split("=")[1]}"` }))
+    const single = await uploadFile(file(5), client, { fetch, multipartThreshold: 8 })
+    expect(single.id).toBe("f2")
+    expect(client.upload).not.toHaveBeenCalled()
+
+    const mp = await uploadFile(file(25), client, { fetch, multipartThreshold: 8 })
+    expect(mp.parts).toHaveLength(3)
+    expect(client.upload).not.toHaveBeenCalled()
+  })
+
+  it("磁盘不支持直传时透明降级到 upload 并记住状态", async () => {
+    const client = {
+      prepare: vi.fn(async (): Promise<Stored> => {
+        throw { status: 422, code: "filesystem.direct_upload_unsupported", fields: [] }
+      }),
+      signPut: vi.fn(async () => signed("https://s3/unused")),
+      multipartCreate: vi.fn(async () => ({ upload_id: "u", part_size: 10, part_count: 1 })),
+      multipartSignPart: vi.fn(async () => signed("https://s3/unused")),
+      multipartComplete: vi.fn(async (): Promise<Stored> => ({ id: "unused" })),
+      multipartAbort: vi.fn(async () => {}),
+      upload: vi.fn(async (): Promise<Stored> => ({ id: "local-1" })),
+    }
+    const progress: number[] = []
+    const first = await uploadFile(file(5), client, { onProgress: (p) => progress.push(p.loaded) })
+    const second = await uploadFile(file(7), client, { onProgress: (p) => progress.push(p.loaded) })
+    expect(first.id).toBe("local-1")
+    expect(second.id).toBe("local-1")
+    expect(client.prepare).toHaveBeenCalledTimes(1)
+    expect(client.upload).toHaveBeenCalledTimes(2)
+    expect(progress).toEqual([5, 7])
+  })
 })

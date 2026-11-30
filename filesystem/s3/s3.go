@@ -4,6 +4,7 @@ package s3
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"io"
 	"io/fs"
 	"net/http"
@@ -35,6 +36,7 @@ type Disk struct {
 
 var (
 	_ filesystem.Disk               = (*Disk)(nil)
+	_ filesystem.RangeOpener        = (*Disk)(nil)
 	_ filesystem.DirectUploader     = (*Disk)(nil)
 	_ filesystem.SignGetter         = (*Disk)(nil)
 	_ filesystem.ResponseSignGetter = (*Disk)(nil)
@@ -181,6 +183,21 @@ func (d *Disk) Open(ctx context.Context, key string) (io.ReadCloser, error) {
 	out, err := d.client.GetObject(ctx, &awss3.GetObjectInput{Bucket: aws.String(d.bucket), Key: aws.String(key)})
 	if err != nil {
 		return nil, wrap("get object", err)
+	}
+	return out.Body, nil
+}
+
+// OpenRange 按字节区间 [offset, offset+length-1] 读取对象内容，调用方负责关闭。
+func (d *Disk) OpenRange(ctx context.Context, key string, offset, length int64) (io.ReadCloser, error) {
+	if offset < 0 || length <= 0 {
+		return d.Open(ctx, key)
+	}
+	rangeHeader := fmt.Sprintf("bytes=%d-%d", offset, offset+length-1)
+	out, err := d.client.GetObject(ctx, &awss3.GetObjectInput{
+		Bucket: aws.String(d.bucket), Key: aws.String(key), Range: aws.String(rangeHeader),
+	})
+	if err != nil {
+		return nil, wrap("get object range", err)
 	}
 	return out.Body, nil
 }

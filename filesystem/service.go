@@ -110,6 +110,12 @@ func (s *Service) Prepare(ctx context.Context, owner identity.Subject, in FileIn
 	if strings.ContainsAny(contentType, "\x00\r\n") {
 		return File{}, errors.Wrap(ErrInvalid, "invalid content type")
 	}
+	if in.Accept != nil && in.Accept.MaxSize > 0 && in.Size > int64(in.Accept.MaxSize) {
+		return File{}, errors.Wrapf(ErrNotAccepted, "size %d exceeds %s", in.Size, in.Accept.MaxSize)
+	}
+	if in.RejectActive && isBlockedActiveUpload(name, contentType, nil) {
+		return File{}, ErrNotAccepted
+	}
 	id, err := uuid.NewV7()
 	if err != nil {
 		return File{}, err
