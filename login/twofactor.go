@@ -29,6 +29,9 @@ import (
 // purposeTwoFactor 是等待二次验证的登录在 auth_challenges 中的用途，见 Outcome.Pending。
 const purposeTwoFactor Purpose = "two_factor"
 
+// purposeRotateTOTP 是更换 TOTP 验证器设备在 auth_challenges 中的用途，见 RotateTOTP。
+const purposeRotateTOTP Purpose = "rotate_totp"
+
 const (
 	totpPeriod = 30
 	totpDigits = 6
@@ -66,9 +69,20 @@ type TOTPSetup struct {
 	URI    string // otpauth:// 地址，渲染成二维码，用身份验证器 App 扫描。
 }
 
+// TOTPRotate 是开始更换 TOTP 验证器设备时交给用户的信息。
+type TOTPRotate struct {
+	TOTPSetup
+	Token string // 换绑凭证，提交新验证器上的验证码时交给 ConfirmRotateTOTP。
+}
+
+// rotateData 是更换 TOTP 验证器设备在 auth_challenges 中保存的新密钥（密文）。
+type rotateData struct {
+	Secret string `json:"secret"`
+}
+
 // SetupTOTP 为 ref 生成新的 TOTP 密钥，返回给用户扫码；用户输入验证器显示的验证码后用 ConfirmTOTP 启用。
-// account 是验证器中显示的账号名，例如邮箱；发行者是 Options.Issuer。
-// 已启用二次验证时返回 ErrTwoFactorEnabled，需要先 DisableTwoFactor；正在设置但尚未确认的会被替换。
+// account 是验证器中显示的账号名，例如邮箱；发行者由 Options.IssuerFor 或 Options.Issuer 决定。
+// 已启用二次验证时返回 ErrTwoFactorEnabled，更换设备使用 RotateTOTP；正在设置但尚未确认的会被替换。
 func (r *Realm) SetupTOTP(ctx context.Context, db bun.IDB, ref identity.Ref, account string) (TOTPSetup, error) {
 	if err := r.check(ref); err != nil {
 		return TOTPSetup{}, err
@@ -90,14 +104,131 @@ func (r *Realm) SetupTOTP(ctx context.Context, db bun.IDB, ref identity.Ref, acc
 	if _, err := q.Exec(ctx); err != nil {
 		return TOTPSetup{}, errors.Wrap(err, "login: save totp")
 	}
-	return TOTPSetup{Secret: secret, URI: r.otpauthURI(secret, account)}, nil
+	return TOTPSetup{Secret: secret, URI: r.otpauthURI(ctx, secret, account)}, nil
+}
+
+// RotateTOTP 为已启用二次验证的 ref 生成新的待确认 TOTP 密钥，用于更换验证器设备。
+// 确认前原有 TOTP 密钥保持生效；未启用二次验证时返回 ErrTwoFactorDisabled。
+func (r *Realm) RotateTOTP(ctx context.Context, db bun.IDB, ref identity.Ref, account string) (TOTPRotate, error) {
+	if err := r.check(ref); err != nil {
+		return TOTPRotate{}, err
+	}
+	enabled, err := r.enabled(ctx, db, ref.ID)
+	if err != nil {
+		return TOTPRotate{}, err
+	}
+	if !enabled {
+		return TOTPRotate{}, ErrTwoFactorDisabled.New()
+	}
+	key := make([]byte, 20)
+	rand.Read(key)
+	secret := b32.EncodeToString(key)
+	data, err := json.Marshal(rotateData{Secret: r.opts.Crypt.Encrypt(secret)})
+	if err != nil {
+		return TOTPRotate{}, errors.Wrap(err, "login: encode totp rotate")
+	}
+	id, err := uuid.NewV7()
+	if err != nil {
+		return TOTPRotate{}, errors.Wrap(err, "login: new id")
+	}
+	proofSecret := token()
+	now := r.now().UTC()
+	row := &challengeRow{
+		ID:          id,
+		Purpose:     purposeRotateTOTP,
+		SubjectType: string(r.opts.Type),
+		Tenant:      r.tenant(ctx),
+		SubjectID:   ref.ID,
+		ProofHash:   sha(proofSecret),
+		Data:        string(data),
+		ExpiresAt:   now.Add(r.opts.ProofTTL),
+		Timestamps:  database.Timestamps{CreatedAt: now},
+	}
+	if _, err := db.NewInsert().Model(row).Exec(ctx); err != nil {
+		return TOTPRotate{}, errors.Wrap(err, "login: save totp rotate")
+	}
+	return TOTPRotate{
+		TOTPSetup: TOTPSetup{Secret: secret, URI: r.otpauthURI(ctx, secret, account)},
+		Token:     id.String() + "." + proofSecret,
+	}, nil
+}
+
+// ConfirmRotateTOTP 用新验证器显示的验证码确认 RotateTOTP 的密钥，替换原有 TOTP 密钥并重新生成 8 个恢复码。
+// 一次换绑凭证最多可尝试 5 次；凭证无效、过期、已用过或不属于 ref 时返回 ErrInvalidProof；
+// 验证码不正确时返回 ErrInvalidCode；账号未启用二次验证时返回 ErrTwoFactorDisabled。
+func (r *Realm) ConfirmRotateTOTP(ctx context.Context, db bun.IDB, ref identity.Ref, token, code string) ([]string, error) {
+	if err := r.check(ref); err != nil {
+		return nil, err
+	}
+	c, err := r.proof(ctx, db, token, purposeRotateTOTP)
+	if err != nil {
+		return nil, err
+	}
+	if c.SubjectID != ref.ID {
+		return nil, ErrInvalidProof.New()
+	}
+	if err := r.attemptPending(ctx, c); err != nil {
+		return nil, err
+	}
+	enabled, err := r.enabled(ctx, db, ref.ID)
+	if err != nil {
+		return nil, err
+	}
+	if !enabled {
+		return nil, ErrTwoFactorDisabled.New()
+	}
+	var data rotateData
+	if err := json.Unmarshal([]byte(c.Data), &data); err != nil {
+		return nil, errors.Wrap(err, "login: decode totp rotate")
+	}
+	step, ok, err := r.matchTOTP(data.Secret, code, -1)
+	if err != nil {
+		return nil, err
+	}
+	if !ok {
+		return nil, ErrInvalidCode.New()
+	}
+	now := r.now().UTC()
+	if _, err := db.NewUpdate().Model((*twoFactorRow)(nil)).
+		Set("secret = ?", data.Secret).
+		Set("last_step = ?", step).
+		Set("confirmed_at = ?", now).
+		Where("subject_type = ? AND subject_id = ?", ref.Type, ref.ID).Exec(ctx); err != nil {
+		return nil, errors.Wrap(err, "login: rotate totp")
+	}
+	codes, err := r.newRecoveryCodes(ctx, db, ref.ID)
+	if err != nil {
+		return nil, err
+	}
+	if err := r.complete(ctx, db, c); err != nil {
+		return nil, err
+	}
+	if err := r.recordEvent(ctx, db, Event{
+		Tenant:    r.tenant(ctx),
+		SubjectID: ref.ID,
+		Event:     EventTwoFactorEnabled,
+		Method:    MethodTOTP,
+	}); err != nil {
+		return nil, err
+	}
+	return codes, nil
+}
+
+// issuer 返回当前上下文的 TOTP 发行者名称。
+func (r *Realm) issuer(ctx context.Context) string {
+	if r.opts.IssuerFor != nil {
+		if s := strings.TrimSpace(r.opts.IssuerFor(ctx)); s != "" {
+			return s
+		}
+	}
+	return r.opts.Issuer
 }
 
 // otpauthURI 返回 Google Authenticator 等验证器认可的 otpauth://totp/ 地址。
-func (r *Realm) otpauthURI(secret, account string) string {
+func (r *Realm) otpauthURI(ctx context.Context, secret, account string) string {
 	label := account
 	q := url.Values{"secret": {secret}, "algorithm": {"SHA1"}, "digits": {fmt.Sprint(totpDigits)}, "period": {fmt.Sprint(totpPeriod)}}
-	if issuer := r.opts.Issuer; issuer != "" {
+	if issuer := r.issuer(ctx); issuer != "" {
 		label = issuer + ":" + account
 		q.Set("issuer", issuer)
 	}
@@ -202,6 +333,25 @@ func (r *Realm) TwoFactorEnabled(ctx context.Context, ref identity.Ref) (bool, e
 		return false, err
 	}
 	return r.enabled(ctx, r.db, ref.ID)
+}
+
+// TwoFactorEnabledMany 批量查询 subjectIDs 的二次验证启用状态，返回已启用的主体 ID 集合（map[subjectID]true）。
+func (r *Realm) TwoFactorEnabledMany(ctx context.Context, subjectIDs []string) (map[string]bool, error) {
+	out := make(map[string]bool, len(subjectIDs))
+	if len(subjectIDs) == 0 {
+		return out, nil
+	}
+	var ids []string
+	err := r.db.NewSelect().Model((*twoFactorRow)(nil)).Column("subject_id").
+		Where("subject_type = ? AND subject_id IN (?) AND confirmed_at IS NOT NULL", r.opts.Type, bun.List(subjectIDs)).
+		Scan(ctx, &ids)
+	if err != nil {
+		return nil, errors.Wrap(err, "login: find two-factor many")
+	}
+	for _, id := range ids {
+		out[id] = true
+	}
+	return out, nil
 }
 
 // DisableTwoFactor 关闭 ref 的二次验证，删除密钥和恢复码。应用通常先用 Confirm 或 CheckTwoFactor 再次确认身份。
@@ -486,35 +636,46 @@ func (r *Realm) enabled(ctx context.Context, db bun.IDB, subjectID string) (bool
 	return row != nil && !row.ConfirmedAt.IsZero(), err
 }
 
-// useTOTP 校验 TOTP 验证码，允许前后各一个时间步的时钟误差；通过的时间步必须晚于上次使用的，
-// 并用条件更新记下，并发提交同一个验证码只有一次通过。
-func (r *Realm) useTOTP(ctx context.Context, db bun.IDB, row *twoFactorRow, code string) (bool, error) {
+// matchTOTP 解密 encryptedSecret 并按前后一个时间步校验 6 位验证码，跳过不大于 afterStep 的时间步，匹配时返回对应时间步与 true。
+func (r *Realm) matchTOTP(encryptedSecret, code string, afterStep int64) (int64, bool, error) {
 	code = strings.TrimSpace(code)
 	if len(code) != totpDigits {
-		return false, nil
+		return 0, false, nil
 	}
-	secret, err := r.opts.Crypt.Decrypt(row.Secret)
+	secret, err := r.opts.Crypt.Decrypt(encryptedSecret)
 	if err != nil {
-		return false, errors.Wrap(err, "login: decrypt totp secret")
+		return 0, false, errors.Wrap(err, "login: decrypt totp secret")
 	}
 	key, err := b32.DecodeString(secret)
 	if err != nil {
-		return false, errors.Wrap(err, "login: decode totp secret")
+		return 0, false, errors.Wrap(err, "login: decode totp secret")
 	}
 	now := r.now().Unix() / totpPeriod
 	for step := now - 1; step <= now+1; step++ {
-		if step <= row.LastStep || subtle.ConstantTimeCompare([]byte(totp(key, step)), []byte(code)) != 1 {
+		if step <= afterStep {
 			continue
 		}
-		n, err := affected(db.NewUpdate().Model((*twoFactorRow)(nil)).Set("last_step = ?", step).
-			Where("subject_type = ? AND subject_id = ?", row.SubjectType, row.SubjectID).
-			Where("last_step < ?", step).Exec(ctx))
-		if err != nil {
-			return false, errors.Wrap(err, "login: use totp")
+		if subtle.ConstantTimeCompare([]byte(totp(key, step)), []byte(code)) == 1 {
+			return step, true, nil
 		}
-		return n > 0, nil
 	}
-	return false, nil
+	return 0, false, nil
+}
+
+// useTOTP 校验 TOTP 验证码，允许前后各一个时间步的时钟误差；通过的时间步必须晚于上次使用的，
+// 并用条件更新记下，并发提交同一个验证码只有一次通过。
+func (r *Realm) useTOTP(ctx context.Context, db bun.IDB, row *twoFactorRow, code string) (bool, error) {
+	step, ok, err := r.matchTOTP(row.Secret, code, row.LastStep)
+	if err != nil || !ok {
+		return false, err
+	}
+	n, err := affected(db.NewUpdate().Model((*twoFactorRow)(nil)).Set("last_step = ?", step).
+		Where("subject_type = ? AND subject_id = ?", row.SubjectType, row.SubjectID).
+		Where("last_step < ?", step).Exec(ctx))
+	if err != nil {
+		return false, errors.Wrap(err, "login: use totp")
+	}
+	return n > 0, nil
 }
 
 // totp 返回 RFC 6238 的验证码：HMAC-SHA1，6 位数字。
