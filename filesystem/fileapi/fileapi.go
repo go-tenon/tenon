@@ -59,9 +59,15 @@ type SignPartInput struct {
 	Number   int32     `path:"number" minimum:"1" maximum:"10000" doc:"分片编号（从 1 开始）"` // 分片编号（从 1 开始）
 }
 
+// MultipartPart 是分片合并请求中的单片编号与 ETag。
+type MultipartPart struct {
+	Number int32  `json:"number" minimum:"1" maximum:"10000" doc:"分片编号（从 1 开始）"` // 分片编号（从 1 开始）
+	ETag   string `json:"etag" minLength:"1" doc:"对象存储返回的 ETag 响应头"`             // 对象存储返回的 ETag 响应头
+}
+
 // CompleteMultipartBody 是合并分片请求的 JSON 正文。
 type CompleteMultipartBody struct {
-	Parts []filesystem.Part `json:"parts" minItems:"1" doc:"已上传各片的编号与 ETag"` // 已上传各片的编号与 ETag
+	Parts []MultipartPart `json:"parts" minItems:"1" doc:"已上传各片的编号与 ETag"` // 已上传各片的编号与 ETag
 }
 
 // CompleteMultipartInput 是合并分片的请求。
@@ -365,7 +371,11 @@ func (u *Upload) CompleteMultipart(ctx context.Context, in *CompleteMultipartInp
 		}
 	}
 	owner, _ := identity.FromContext(ctx)
-	saved, err := u.files.CompleteMultipart(ctx, owner, in.ID, in.UploadID, in.Body.Parts)
+	parts := make([]filesystem.Part, len(in.Body.Parts))
+	for i, p := range in.Body.Parts {
+		parts[i] = filesystem.Part{Number: p.Number, ETag: p.ETag}
+	}
+	saved, err := u.files.CompleteMultipart(ctx, owner, in.ID, in.UploadID, parts)
 	if err != nil {
 		return nil, err
 	}
