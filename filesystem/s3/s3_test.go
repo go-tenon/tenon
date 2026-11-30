@@ -268,3 +268,58 @@ func TestActiveExtensionForcesAttachmentDisposition(t *testing.T) {
 		t.Fatalf("mp4 SignPut Content-Disposition = %q, want empty", got)
 	}
 }
+
+// failAfterReader 读取 limit 字节后返回指定错误，用于验证分片上传在中途读错时立即中止并清理会话。
+type failAfterReader struct {
+	left int
+	err  error
+}
+
+func (r *failAfterReader) Read(p []byte) (int, error) {
+	if r.left <= 0 {
+		return 0, r.err
+	}
+	n := min(len(p), r.left)
+	for i := range n {
+		p[i] = byte(i % 251)
+	}
+	r.left -= n
+	return n, nil
+}
+
+func TestPutMultipartPipelineAndMidReadError(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	disk := newFakeDisk(t)
+
+	// 34 MiB 跨越 3 个 16 MiB 分片，验证流水线并发上传后的分片排序与内容完整性。
+	payload := make([]byte, 34<<20)
+	for i := range payload {
+		payload[i] = byte((i*31 + 7) & 0xff)
+	}
+	if err := disk.Put(ctx, "2026/video.mp4", "video/mp4", bytes.NewReader(payload), int64(len(payload))); err != nil {
+		t.Fatalf("3-part multipart put: %v", err)
+	}
+	rc, err := disk.Open(ctx, "2026/video.mp4")
+	if err != nil {
+		t.Fatalf("open 3-part object: %v", err)
+	}
+	got, err := io.ReadAll(rc)
+	_ = rc.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(got, payload) {
+		t.Fatalf("3-part content mismatch: got %d bytes, want %d", len(got), len(payload))
+	}
+
+	// 读取超过第一片（17 MiB）后上游出错：Put 必须返回上游错误并中止分片，不发布对象。
+	boom := errors.New("upstream reset")
+	err = disk.Put(ctx, "2026/broken.mp4", "video/mp4", &failAfterReader{left: 17 << 20, err: boom}, filesystem.UnknownSize)
+	if !errors.Is(err, boom) {
+		t.Fatalf("mid-read error = %v, want %v", err, boom)
+	}
+	if _, statErr := disk.Stat(ctx, "2026/broken.mp4"); !errors.Is(statErr, fs.ErrNotExist) {
+		t.Fatalf("broken multipart object should not exist, stat err=%v", statErr)
+	}
+}

@@ -3,6 +3,7 @@ package s3
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"fmt"
 	"io"
@@ -10,7 +11,9 @@ import (
 	"net/http"
 	"net/url"
 	"path"
+	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -20,12 +23,17 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/s3/types"
 	"github.com/aws/smithy-go"
 	"github.com/cockroachdb/errors"
+	"golang.org/x/sync/errgroup"
 
 	"github.com/go-tenon/tenon/v2/filesystem"
 )
 
-// uploadPartSize 是服务端 Put 的分片缓冲大小，大于它的正文按分片上传，内存占用不超过一片。
-const uploadPartSize = 16 << 20
+const (
+	// uploadPartSize 是服务端 Put 的分片缓冲大小，大于它的正文按分片上传。
+	uploadPartSize = 16 << 20
+	// multipartUploadConcurrency 是服务端分片上传的流水线并发度，让上游读取与 S3 上传重叠并把缓冲内存上限控制在 32 MiB。
+	multipartUploadConcurrency = 2
+)
 
 // Disk 是 S3 磁盘，实现 filesystem.Disk 和 filesystem.DirectUploader。
 type Disk struct {
@@ -142,7 +150,8 @@ func (d *Disk) Put(ctx context.Context, key, contentType string, body io.Reader,
 	return wrap("put object", err)
 }
 
-// putMultipart 用分片上传写入对象：first 是已经读出的第一片，其余从 rest 读取；失败时取消上传。
+// putMultipart 用有界流水线并发分片上传写入对象：first 是已经读出的第一片，其余从 rest 读取；
+// 固定复用 multipartUploadConcurrency 块 16 MiB 缓冲让上游读流与 S3 上传并行重叠，失败时取消分片会话。
 func (d *Disk) putMultipart(ctx context.Context, key, contentType string, first []byte, rest io.Reader) (err error) {
 	uploadID, err := d.CreateMultipart(ctx, key, contentType)
 	if err != nil {
@@ -153,29 +162,81 @@ func (d *Disk) putMultipart(ctx context.Context, key, contentType string, first 
 			err = errors.Join(err, d.AbortMultipart(context.WithoutCancel(ctx), key, uploadID))
 		}
 	}()
-	// first 比一片多读了一个字节，把它接回剩余正文；循环复用同一块 16MiB 缓冲区读取后续分片。
-	body := io.MultiReader(bytes.NewReader(first[uploadPartSize:]), rest)
-	part := first[:uploadPartSize]
-	next := make([]byte, uploadPartSize)
+
+	// first 比一片多读了一个字节，先拷贝尾字节接回剩余正文，再把 first[:uploadPartSize] 复用为首块缓冲。
+	extra := append([]byte(nil), first[uploadPartSize:]...)
+	body := io.MultiReader(bytes.NewReader(extra), rest)
+
+	bufPool := make(chan []byte, multipartUploadConcurrency)
+	for i := 1; i < multipartUploadConcurrency; i++ {
+		bufPool <- make([]byte, uploadPartSize)
+	}
+
+	runCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	g, gctx := errgroup.WithContext(runCtx)
+	var mu sync.Mutex
 	var parts []filesystem.Part
-	for number := int32(1); ; number++ {
-		out, err := d.client.UploadPart(ctx, &awss3.UploadPartInput{
-			Bucket: aws.String(d.bucket), Key: aws.String(key), UploadId: aws.String(uploadID),
-			PartNumber: aws.Int32(number), Body: bytes.NewReader(part), ContentLength: aws.Int64(int64(len(part))),
+
+	submit := func(partNum int32, buf []byte, n int) {
+		g.Go(func() error {
+			defer func() { bufPool <- buf }()
+			out, upErr := d.client.UploadPart(gctx, &awss3.UploadPartInput{
+				Bucket: aws.String(d.bucket), Key: aws.String(key), UploadId: aws.String(uploadID),
+				PartNumber: aws.Int32(partNum), Body: bytes.NewReader(buf[:n]), ContentLength: aws.Int64(int64(n)),
+			})
+			if upErr != nil {
+				return wrap("upload part", upErr)
+			}
+			mu.Lock()
+			parts = append(parts, filesystem.Part{Number: partNum, ETag: aws.ToString(out.ETag)})
+			mu.Unlock()
+			return nil
 		})
-		if err != nil {
-			return wrap("upload part", err)
+	}
+
+	// 立即投递第一片，同时并发读取后续分片。
+	submit(1, first[:uploadPartSize], uploadPartSize)
+
+	var readErr error
+	for number := int32(2); ; number++ {
+		var buf []byte
+		select {
+		case buf = <-bufPool:
+		case <-gctx.Done():
+			readErr = gctx.Err()
 		}
-		parts = append(parts, filesystem.Part{Number: number, ETag: aws.ToString(out.ETag)})
-		n, err := io.ReadFull(body, next)
-		if n == 0 && errors.Is(err, io.EOF) {
+		if readErr != nil {
 			break
 		}
-		if err != nil && !errors.Is(err, io.ErrUnexpectedEOF) {
-			return err
+		n, rerr := io.ReadFull(body, buf)
+		if n == 0 && errors.Is(rerr, io.EOF) {
+			bufPool <- buf
+			break
 		}
-		part = next[:n]
+		if rerr != nil && !errors.Is(rerr, io.ErrUnexpectedEOF) {
+			bufPool <- buf
+			readErr = rerr
+			cancel()
+			break
+		}
+		submit(number, buf, n)
+		if errors.Is(rerr, io.ErrUnexpectedEOF) {
+			break
+		}
 	}
+
+	waitErr := g.Wait()
+	if waitErr != nil {
+		if readErr != nil && !errors.Is(readErr, context.Canceled) {
+			return readErr
+		}
+		return waitErr
+	}
+	if readErr != nil {
+		return readErr
+	}
+	slices.SortFunc(parts, func(a, b filesystem.Part) int { return cmp.Compare(a.Number, b.Number) })
 	return d.CompleteMultipart(ctx, key, uploadID, parts)
 }
 
