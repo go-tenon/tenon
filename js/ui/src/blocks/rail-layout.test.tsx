@@ -1,3 +1,6 @@
+import { readFileSync } from "node:fs"
+import { dirname, resolve } from "node:path"
+import { fileURLToPath } from "node:url"
 import { createSession } from "@go-tenon/client"
 import { createMemoryHistory, createRootRoute, createRoute, Outlet } from "@tanstack/react-router"
 import { renderToStaticMarkup } from "react-dom/server"
@@ -6,11 +9,15 @@ import { AppRoot, createApp } from "../app/app"
 import { UIProvider } from "../theme/provider"
 import { RailLayout } from "./rail-layout"
 
+const stylesCss = readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), "../styles.css"), "utf8")
+
 /** 构造带收件箱与设置分组的最小 RailLayout 应用并输出静态 HTML，用于校验图标栏、横幅外层容器与权限裁剪结果。 */
 async function renderRail(opts: {
   initialEntry: string
   permissions: string[]
   settingsProp?: string
+  navWidth?: number
+  settingsNavWidth?: number
   banner?: React.ReactNode
 }) {
   const rootRoute = createRootRoute({
@@ -18,6 +25,8 @@ async function renderRail(opts: {
       <RailLayout
         title="Acme"
         settings={opts.settingsProp}
+        navWidth={opts.navWidth}
+        settingsNavWidth={opts.settingsNavWidth}
         banner={opts.banner}
         railBottom={<span data-testid="rail-bottom">bottom-slot</span>}
         user={<span data-testid="rail-user">user-slot</span>}
@@ -114,5 +123,41 @@ describe("RailLayout", () => {
     })
     expect(withBanner).toContain('<div class="tn-rail-shell"><div class="tn-rail-banner"><div>notice-bar</div></div>')
     expect(withBanner).toContain('<div class="tn-rail"')
+  })
+
+  it("支持为设置页单独设置二级导航宽度，未设置时沿用 navWidth", async () => {
+    const inboxHtml = await renderRail({
+      initialEntry: "/inbox",
+      permissions: ["settings:manage"],
+      navWidth: 200,
+      settingsNavWidth: 240,
+    })
+    expect(inboxHtml).toContain("--tn-rail-secondary:200px")
+
+    const settingsHtml = await renderRail({
+      initialEntry: "/settings/general",
+      permissions: ["settings:manage"],
+      navWidth: 200,
+      settingsNavWidth: 240,
+    })
+    expect(settingsHtml).toContain("--tn-rail-secondary:240px")
+
+    const fallbackHtml = await renderRail({
+      initialEntry: "/settings/general",
+      permissions: ["settings:manage"],
+      navWidth: 200,
+    })
+    expect(fallbackHtml).toContain("--tn-rail-secondary:200px")
+  })
+
+  it("二级导航链接强制单行省略，样式约束覆盖内置项与自定义 nav 插槽项", async () => {
+    const html = await renderRail({
+      initialEntry: "/settings/general",
+      permissions: ["settings:manage"],
+    })
+    expect(html).toContain('data-no-wrap="true"')
+    expect(stylesCss).toContain(".tn-rail-secondary .mantine-NavLink-body")
+    expect(stylesCss).toContain(".tn-rail-secondary .mantine-NavLink-label")
+    expect(stylesCss).toContain(".tn-rail-secondary .mantine-NavLink-section")
   })
 })
