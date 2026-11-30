@@ -53,7 +53,7 @@ func Serve(w http.ResponseWriter, r *http.Request, files *Service, id uuid.UUID,
 		return err
 	}
 	contentType := effectiveContentType(f)
-	forceAttach := cfg.attachment || IsActiveType(contentType)
+	forceAttach := cfg.attachment || IsActiveType(contentType) || IsActiveExt(path.Ext(f.Key))
 	disposition := ""
 	if forceAttach {
 		disposition = attachmentDisposition(f.Filename)

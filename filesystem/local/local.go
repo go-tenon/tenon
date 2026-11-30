@@ -105,7 +105,7 @@ func (s *safeWriter) secure(code int) {
 			cur = builtin
 		}
 	}
-	if filesystem.IsActiveType(cur) {
+	if filesystem.IsActiveType(cur) || filesystem.IsActiveExt(s.ext) {
 		h.Set("Content-Security-Policy", "sandbox")
 		h.Set("Content-Disposition", "attachment")
 	}

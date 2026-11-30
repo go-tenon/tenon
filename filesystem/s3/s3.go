@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"net/http"
 	"net/url"
+	"path"
 	"strings"
 	"time"
 
@@ -136,7 +137,7 @@ func (d *Disk) Put(ctx context.Context, key, contentType string, body io.Reader,
 	_, err = d.client.PutObject(ctx, &awss3.PutObjectInput{
 		Bucket: aws.String(d.bucket), Key: aws.String(key), Body: bytes.NewReader(buf[:n]),
 		ContentLength: aws.Int64(int64(n)), ContentType: optional(contentType),
-		ContentDisposition: activeDisposition(contentType),
+		ContentDisposition: activeDisposition(key, contentType),
 	})
 	return wrap("put object", err)
 }
@@ -244,7 +245,7 @@ func (d *Disk) SignGetWith(ctx context.Context, key string, ttl time.Duration, o
 func (d *Disk) SignPut(ctx context.Context, key, contentType string, size int64, ttl time.Duration) (filesystem.SignedRequest, error) {
 	out, err := d.presigner.PresignPutObject(ctx, &awss3.PutObjectInput{
 		Bucket: aws.String(d.bucket), Key: aws.String(key), ContentType: optional(contentType), ContentLength: aws.Int64(size),
-		ContentDisposition: activeDisposition(contentType),
+		ContentDisposition: activeDisposition(key, contentType),
 		IfNoneMatch:        aws.String("*"),
 	}, awss3.WithPresignExpires(ttl))
 	if err != nil {
@@ -257,7 +258,7 @@ func (d *Disk) SignPut(ctx context.Context, key, contentType string, size int64,
 func (d *Disk) CreateMultipart(ctx context.Context, key, contentType string) (string, error) {
 	out, err := d.client.CreateMultipartUpload(ctx, &awss3.CreateMultipartUploadInput{
 		Bucket: aws.String(d.bucket), Key: aws.String(key), ContentType: optional(contentType),
-		ContentDisposition: activeDisposition(contentType),
+		ContentDisposition: activeDisposition(key, contentType),
 	})
 	if err != nil {
 		return "", wrap("create multipart", err)
@@ -365,9 +366,9 @@ func optional(s string) *string {
 	return aws.String(s)
 }
 
-// activeDisposition 对可能执行脚本的内容类型强制写入附件下载头。
-func activeDisposition(contentType string) *string {
-	if filesystem.IsActiveType(contentType) {
+// activeDisposition 对可能执行脚本的 MIME 类型或扩展名强制写入附件下载头。
+func activeDisposition(key, contentType string) *string {
+	if filesystem.IsActiveType(contentType) || filesystem.IsActiveExt(path.Ext(key)) {
 		return aws.String("attachment")
 	}
 	return nil

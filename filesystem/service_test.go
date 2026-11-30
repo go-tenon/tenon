@@ -457,7 +457,7 @@ func TestS3CleanupAbortsMultipart(t *testing.T) {
 	}
 }
 
-// Accept 按文件内容识别真实类型：它必须被允许，并与声明的类型和扩展名一致；大小不超过 MaxSize。
+// Accept 按文件内容识别真实类型：它必须被允许，非活跃内容不能使用活跃脚本扩展名，大小不超过 MaxSize。
 // 不符合时文件保持 temporary；已确认的文件再次确认时同样检查。
 func TestConfirmAccept(t *testing.T) {
 	t.Parallel()
@@ -475,19 +475,22 @@ func TestConfirmAccept(t *testing.T) {
 		return r
 	}
 	for name, tc := range map[string]struct {
-		file   filesystem.File
-		accept filesystem.Accept
-		ok     bool
+		file     filesystem.File
+		accept   filesystem.Accept
+		ok       bool
+		wantMIME string
 	}{
-		"png":                   {put("cover.png", "image/png", png), images, true},
-		"exact type":            {put("cover.png", "image/png", png), filesystem.Accept{Types: []string{"IMAGE/PNG"}}, true},
-		"no extension":          {put("cover", "image/png", png), images, true},
-		"zero accept":           {put("page.html", "text/html", html), filesystem.Accept{}, true},
-		"html disguised as png": {put("cover.png", "image/png", html), images, false},
-		"png named html":        {put("cover.html", "image/png", png), images, false},
-		"declared jpeg":         {put("cover.png", "image/jpeg", png), images, false},
-		"type not allowed":      {put("cover.png", "image/png", png), filesystem.Accept{Types: []string{"application/pdf"}}, false},
-		"too large":             {put("cover.png", "image/png", png), filesystem.Accept{MaxSize: 4}, false},
+		"png":                   {put("cover.png", "image/png", png), images, true, "image/png"},
+		"exact type":            {put("cover.png", "image/png", png), filesystem.Accept{Types: []string{"IMAGE/PNG"}}, true, "image/png"},
+		"no extension":          {put("cover", "image/png", png), images, true, "image/png"},
+		"png named jpg":         {put("cover.jpg", "image/jpeg", png), images, true, "image/png"},
+		"declared jpeg":         {put("cover.png", "image/jpeg", png), images, true, "image/png"},
+		"zero accept":           {put("page.html", "text/html", html), filesystem.Accept{}, true, "text/html"},
+		"wildcard accept":       {put("cover.jpg", "application/octet-stream", png), filesystem.Accept{Types: []string{"*/*"}}, true, "image/png"},
+		"html disguised as png": {put("cover.png", "image/png", html), images, false, ""},
+		"png named html":        {put("cover.html", "image/png", png), images, false, ""},
+		"type not allowed":      {put("cover.png", "image/png", png), filesystem.Accept{Types: []string{"application/pdf"}}, false, ""},
+		"too large":             {put("cover.png", "image/png", png), filesystem.Accept{MaxSize: 4}, false, ""},
 	} {
 		got, err := e.svc.Confirm(ctx, alice, tc.file.ID, tc.accept)
 		if tc.ok != (err == nil) || (!tc.ok && !errors.Is(err, filesystem.ErrNotAccepted)) {
@@ -500,6 +503,9 @@ func TestConfirmAccept(t *testing.T) {
 		}
 		if r, _ := e.svc.Get(ctx, tc.file.ID); r.Status != want || (tc.ok && got.Status != want) {
 			t.Errorf("%s: status=%s want %s", name, r.Status, want)
+		}
+		if tc.ok && tc.wantMIME != "" && got.ContentType != tc.wantMIME {
+			t.Errorf("%s: content_type=%q want %q", name, got.ContentType, tc.wantMIME)
 		}
 	}
 
@@ -597,13 +603,15 @@ func TestConfirmAcceptDocuments(t *testing.T) {
 			ok:       true,
 			wantMIME: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
 		},
-		"zip disguised as docx": {
-			file: putBytes("fake.docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document", plainZip),
-			ok:   false,
+		"zip named docx detected as zip": {
+			file:     putBytes("fake.docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document", plainZip),
+			ok:       true,
+			wantMIME: "application/zip",
 		},
-		"xlsx disguised as docx": {
-			file: putBytes("wrong.docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document", xlsx),
-			ok:   false,
+		"xlsx named docx detected as zip": {
+			file:     putBytes("wrong.docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document", xlsx),
+			ok:       true,
+			wantMIME: "application/zip",
 		},
 		"doc ole2": {
 			file:     putBytes("legacy.doc", "application/msword", ole2),
@@ -611,13 +619,14 @@ func TestConfirmAcceptDocuments(t *testing.T) {
 			wantMIME: "application/msword",
 		},
 		"fake doc": {
-			file: putBytes("fake.doc", "application/msword", []byte("not ole2")),
-			ok:   false,
+			file:     putBytes("fake.doc", "application/msword", []byte("not ole2")),
+			ok:       true,
+			wantMIME: "text/plain",
 		},
 		"csv windows excel mime": {
 			file:     putBytes("orders.csv", "application/vnd.ms-excel", []byte("id,amount\n1,100\n")),
 			ok:       true,
-			wantMIME: "application/vnd.ms-excel",
+			wantMIME: "text/csv",
 		},
 		"markdown octet-stream": {
 			file:     putBytes("notes.md", "application/octet-stream", []byte("# 标题\n内容\n")),
@@ -634,9 +643,10 @@ func TestConfirmAcceptDocuments(t *testing.T) {
 			ok:       true,
 			wantMIME: "application/json",
 		},
-		"json invalid": {
-			file: putBytes("bad.json", "application/json", []byte(`{not json`)),
-			ok:   false,
+		"json invalid falls back to text": {
+			file:     putBytes("bad.json", "application/json", []byte(`{not json`)),
+			ok:       true,
+			wantMIME: "text/plain",
 		},
 		"html disguised as txt": {
 			file: putBytes("xss.txt", "text/plain", []byte("<html><script>alert(1)</script></html>")),
@@ -664,6 +674,13 @@ func TestConfirmAcceptDocuments(t *testing.T) {
 		if tc.ok && got.ContentType != tc.wantMIME {
 			t.Errorf("%s: content_type=%q, want %q", name, got.ContentType, tc.wantMIME)
 		}
+	}
+
+	// 业务仅允许 docx（不含 zip）时，普通 ZIP 冒充 docx 仍会被准确识别为 application/zip 并拒绝。
+	docxOnly := filesystem.Accept{Types: []string{"application/vnd.openxmlformats-officedocument.wordprocessingml.document"}}
+	fakeDocx := putBytes("only.docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document", plainZip)
+	if _, err := e.svc.Confirm(ctx, alice, fakeDocx.ID, docxOnly); !errors.Is(err, filesystem.ErrNotAccepted) {
+		t.Fatalf("zip disguised as docx under docx-only accept: err=%v, want ErrNotAccepted", err)
 	}
 }
 
@@ -869,6 +886,9 @@ func TestConfirmAcceptMedia(t *testing.T) {
 		return b
 	}
 	mp4 := makeFtyp("isom", "iso2", "mp41")
+	mp4HEVC := makeFtyp("hev1", "isom", "iso2")
+	mp4CompatOnly := makeFtyp("XAVC", "mp42", "isom")
+	heic := makeFtyp("heic", "mif1", "iso8")
 	mov := makeFtyp("qt  ", "qt  ")
 	m4a := makeFtyp("M4A ", "isom", "mp42")
 	webmVideo := append([]byte{0x1A, 0x45, 0xDF, 0xA3, 0x01, 0x42, 0x82}, []byte("webm...V_VP9...A_OPUS")...)
@@ -910,6 +930,25 @@ func TestConfirmAcceptMedia(t *testing.T) {
 			ok:       true,
 			wantMIME: "video/mp4",
 		},
+		"mp4 hevc": {
+			file:     putBytes("hevc.mp4", "video/mp4", mp4HEVC),
+			ok:       true,
+			wantMIME: "video/mp4",
+		},
+		"mp4 compat brand": {
+			file:     putBytes("cam.mp4", "video/mp4", mp4CompatOnly),
+			ok:       true,
+			wantMIME: "video/mp4",
+		},
+		"quicktime saved as mp4": {
+			file:     putBytes("screen.mp4", "video/mp4", mov),
+			ok:       true,
+			wantMIME: "video/quicktime",
+		},
+		"heic not treated as mp4": {
+			file: putBytes("photo.heic", "image/heic", heic),
+			ok:   false,
+		},
 		"mov": {
 			file:     putBytes("iphone.mov", "video/quicktime", mov),
 			ok:       true,
@@ -918,7 +957,7 @@ func TestConfirmAcceptMedia(t *testing.T) {
 		"m4a": {
 			file:     putBytes("memo.m4a", "audio/x-m4a", m4a),
 			ok:       true,
-			wantMIME: "audio/x-m4a",
+			wantMIME: "audio/mp4",
 		},
 		"webm video": {
 			file:     putBytes("screen.webm", "video/webm", webmVideo),
@@ -943,7 +982,7 @@ func TestConfirmAcceptMedia(t *testing.T) {
 		"wav wave alias": {
 			file:     putBytes("note.wav", "audio/wave", wav),
 			ok:       true,
-			wantMIME: "audio/wave",
+			wantMIME: "audio/wav",
 		},
 		"mp3 id3": {
 			file:     putBytes("song.mp3", "audio/mpeg", mp3ID3),
@@ -953,7 +992,7 @@ func TestConfirmAcceptMedia(t *testing.T) {
 		"mp3 raw frame": {
 			file:     putBytes("raw.mp3", "audio/mp3", mp3Raw),
 			ok:       true,
-			wantMIME: "audio/mp3",
+			wantMIME: "audio/mpeg",
 		},
 		"aac adts": {
 			file:     putBytes("clip.aac", "audio/aac", aac),
@@ -969,9 +1008,10 @@ func TestConfirmAcceptMedia(t *testing.T) {
 			file: putBytes("fake.mp4", "video/mp4", []byte("<!DOCTYPE html><script>alert(1)</script>")),
 			ok:   false,
 		},
-		"ogg named mp4": {
-			file: putBytes("wrong.mp4", "audio/ogg", oggOpus),
-			ok:   false,
+		"ogg named mp4 normalized to audio/ogg": {
+			file:     putBytes("wrong.mp4", "video/mp4", oggOpus),
+			ok:       true,
+			wantMIME: "audio/ogg",
 		},
 	} {
 		got, err := e.svc.Confirm(ctx, alice, tc.file.ID, media)
@@ -982,6 +1022,12 @@ func TestConfirmAcceptMedia(t *testing.T) {
 		if tc.ok && got.ContentType != tc.wantMIME {
 			t.Errorf("%s: content_type=%q, want %q", name, got.ContentType, tc.wantMIME)
 		}
+	}
+
+	// 仅允许视频时，伪装成 .mp4 的 Ogg 音频会被拒绝。
+	oggAsMP4 := putBytes("audio.mp4", "video/mp4", oggOpus)
+	if _, err := e.svc.Confirm(ctx, alice, oggAsMP4.ID, filesystem.Accept{Types: []string{"video/*"}}); !errors.Is(err, filesystem.ErrNotAccepted) {
+		t.Fatalf("ogg under video-only accept: err=%v, want ErrNotAccepted", err)
 	}
 }
 

@@ -295,10 +295,10 @@ func (s *Service) validateAndExtractMeta(ctx context.Context, r File, accept Acc
 	return detected, meta, nil
 }
 
-// applyDetectedMeta 把探测到的规范 content_type（当上传时为兜底类型时）与图片尺寸写入更新语句和记录，返回是否有变更。
+// applyDetectedMeta 把探测到的规范 content_type 与图片尺寸写入更新语句和记录，返回是否有变更。
 func applyDetectedMeta(r *File, q *bun.UpdateQuery, detected string, meta Meta) bool {
 	changed := false
-	if detected != "" && mediaType(r.ContentType) == "application/octet-stream" && detected != "application/octet-stream" {
+	if detected != "" && detected != "application/octet-stream" && mediaType(r.ContentType) != detected {
 		q.Set("content_type = ?", detected)
 		r.ContentType = detected
 		changed = true
@@ -515,11 +515,8 @@ func (s *Service) checkAccept(ctx context.Context, r File, accept Accept) (strin
 	if !slices.ContainsFunc(accept.Types, func(t string) bool { return typeMatches(t, actual) }) {
 		return "", errors.Wrapf(ErrNotAccepted, "content type %s", actual)
 	}
-	if declared := mediaType(r.ContentType); !declaredCompatible(declared, actual) {
-		return "", errors.Wrapf(ErrNotAccepted, "declared %s but content is %s", declared, actual)
-	}
-	if ext := path.Ext(r.Key); ext != "" && !extCompatible(ext, actual) {
-		return "", errors.Wrapf(ErrNotAccepted, "extension %s does not match %s", ext, actual)
+	if ext := path.Ext(r.Key); ext != "" && IsActiveExt(ext) && !IsActiveType(actual) {
+		return "", errors.Wrapf(ErrNotAccepted, "active extension %s does not match %s", ext, actual)
 	}
 	return actual, nil
 }
@@ -530,9 +527,12 @@ func mediaType(contentType string) string {
 	return strings.ToLower(strings.TrimSpace(t))
 }
 
-// typeMatches 报告 actual 是否匹配 pattern：完全相同，或 pattern 为 "image/*" 这样的一类。
+// typeMatches 报告 actual 是否匹配 pattern：完全相同、"*/*" 匹配任意类型，或 "image/*" 匹配一类。
 func typeMatches(pattern, actual string) bool {
 	pattern = mediaType(pattern)
+	if pattern == "*/*" || pattern == "*" {
+		return true
+	}
 	if prefix, ok := strings.CutSuffix(pattern, "/*"); ok {
 		return strings.HasPrefix(actual, prefix+"/")
 	}

@@ -244,3 +244,27 @@ func TestPrivateDiskAndSignGetWith(t *testing.T) {
 		t.Fatalf("presigned get = %d %q", resp.StatusCode, body)
 	}
 }
+
+func TestActiveExtensionForcesAttachmentDisposition(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	disk := newFakeDisk(t)
+
+	// 客户端将 .html/.js 声明为 application/octet-stream 时，SignPut 仍应强制签名 Content-Disposition: attachment。
+	for _, key := range []string{"2026/a.html", "2026/b.js", "2026/c.svg"} {
+		req, err := disk.SignPut(ctx, key, "application/octet-stream", 5, 60e9)
+		if err != nil {
+			t.Fatalf("%s SignPut: %v", key, err)
+		}
+		if got := req.Headers.Get("Content-Disposition"); got != "attachment" {
+			t.Fatalf("%s SignPut Content-Disposition = %q, want attachment", key, got)
+		}
+	}
+	normalReq, err := disk.SignPut(ctx, "2026/clip.mp4", "video/mp4", 5, 60e9)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := normalReq.Headers.Get("Content-Disposition"); got != "" {
+		t.Fatalf("mp4 SignPut Content-Disposition = %q, want empty", got)
+	}
+}

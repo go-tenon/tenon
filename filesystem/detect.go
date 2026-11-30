@@ -14,6 +14,7 @@ import (
 	"mime"
 	"net/http"
 	"path"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -88,21 +89,6 @@ func extMIME(ext string) string {
 	return mediaType(mime.TypeByExtension(ext))
 }
 
-// extCompatible 报告扩展名 ext 是否与探测出的真实类型 actual 兼容：
-// 支持 .webm、.ogg、.mp4 等多语义容器同时对应音频或视频，其余扩展名按规范 MIME 精确匹配。
-func extCompatible(ext, actual string) bool {
-	ext = strings.ToLower(ext)
-	switch ext {
-	case ".webm":
-		return actual == "video/webm" || actual == "audio/webm"
-	case ".ogg":
-		return actual == "audio/ogg" || actual == "video/ogg" || actual == "application/ogg"
-	case ".mp4":
-		return actual == "video/mp4" || actual == "audio/mp4"
-	}
-	return extMIME(ext) == actual
-}
-
 // ooxmlPrefixes 是 OOXML 办公文档扩展名与 ZIP 内部应用目录前缀的映射；规范 MIME 类型取自 builtinExtMIME。
 var ooxmlPrefixes = map[string]string{
 	".docx": "word/",
@@ -128,17 +114,22 @@ func IsActiveType(contentType string) bool {
 	return activeTypes[mediaType(contentType)]
 }
 
-// isBlockedActiveUpload 报告上传的文件名、声明 MIME 或前导字节内容是否属于可直接执行脚本的活跃内容。
-func isBlockedActiveUpload(filename, declaredMIME string, sniffBuf []byte) bool {
-	if IsActiveType(declaredMIME) || IsActiveType(http.DetectContentType(sniffBuf)) || looksLikeActiveMarkup(sniffBuf) {
-		return true
-	}
-	switch strings.ToLower(path.Ext(strings.TrimSpace(filename))) {
+// IsActiveExt 报告文件扩展名 ext 是否属于浏览器打开时可能执行脚本的类型。
+func IsActiveExt(ext string) bool {
+	switch strings.ToLower(strings.TrimSpace(ext)) {
 	case ".html", ".htm", ".xhtml", ".svg", ".svgz", ".xml", ".js", ".mjs":
 		return true
 	default:
 		return false
 	}
+}
+
+// isBlockedActiveUpload 报告上传的文件名、声明 MIME 或前导字节内容是否属于可直接执行脚本的活跃内容。
+func isBlockedActiveUpload(filename, declaredMIME string, sniffBuf []byte) bool {
+	if IsActiveType(declaredMIME) || IsActiveType(http.DetectContentType(sniffBuf)) || detectActiveMarkup(sniffBuf) != "" {
+		return true
+	}
+	return IsActiveExt(path.Ext(strings.TrimSpace(filename)))
 }
 
 // openHead 打开对象前 maxBytes 字节的流：支持 RangeOpener 的磁盘只拉取所需前缀，避免读取大文件整包。
@@ -173,6 +164,9 @@ func (s *Service) detectContentType(ctx context.Context, r File) (string, error)
 	}
 	sample := head[:n]
 	actual := mediaType(http.DetectContentType(sample))
+	if markup := detectActiveMarkup(sample); markup != "" {
+		actual = markup
+	}
 	ext := strings.ToLower(path.Ext(r.Key))
 	declared := mediaType(r.ContentType)
 
@@ -206,7 +200,7 @@ func (s *Service) detectContentType(ctx context.Context, r File) (string, error)
 	// 纯文本与结构化文本：拒绝包含 NUL、非法 UTF-8 或 HTML/SVG/XML 等可执行标记的内容。
 	switch ext {
 	case ".txt", ".log", ".csv", ".md", ".json":
-		if IsActiveType(actual) || looksLikeActiveMarkup(sample) || !isSafeText(sample, int64(n) < r.Size) {
+		if IsActiveType(actual) || !isSafeText(sample, int64(n) < r.Size) {
 			return actual, nil
 		}
 		if ext == ".json" {
@@ -233,30 +227,31 @@ func detectMediaType(sample []byte, ext, declared string) string {
 		if boxSize >= 12 {
 			end := min(boxSize, len(sample))
 			major := string(sample[8:12])
-			hasBrand := func(target string) bool {
-				if major == target {
-					return true
-				}
-				for off := 16; off+4 <= end; off += 4 {
-					if string(sample[off:off+4]) == target {
-						return true
-					}
-				}
-				return false
+			brands := make([]string, 0, 1+max(end-16, 0)/4)
+			brands = append(brands, major)
+			for off := 16; off+4 <= end; off += 4 {
+				brands = append(brands, string(sample[off:off+4]))
 			}
 			switch major {
+			case "avif", "avis", "heic", "heix", "hevc", "hevx", "mif1", "msf1":
+				// 静态图/动图 ISO BMFF 容器（AVIF/HEIF），留给后续分支处理。
 			case "qt  ":
 				return "video/quicktime"
 			case "M4A ", "M4B ", "F4A ":
 				return "audio/mp4"
-			case "M4V ", "mp41", "mp42", "isom", "iso2", "iso5", "iso6", "avc1", "mp71", "dash", "MSNV", "3gp4", "3gp5", "3gp6", "f4v ":
-				if ext == ".mov" && hasBrand("qt  ") {
+			default:
+				if slices.ContainsFunc(brands, isMP4Brand) {
+					if ext == ".mov" && slices.Contains(brands, "qt  ") {
+						return "video/quicktime"
+					}
+					if ext == ".m4a" || declared == "audio/mp4" || declared == "audio/x-m4a" || declared == "audio/m4a" {
+						return "audio/mp4"
+					}
+					return "video/mp4"
+				}
+				if slices.Contains(brands, "qt  ") {
 					return "video/quicktime"
 				}
-				if ext == ".m4a" || declared == "audio/mp4" || declared == "audio/x-m4a" || declared == "audio/m4a" {
-					return "audio/mp4"
-				}
-				return "video/mp4"
 			}
 		}
 	}
@@ -390,53 +385,30 @@ func isSafeText(sample []byte, truncated bool) bool {
 	return utf8.Valid(sample)
 }
 
-// looksLikeActiveMarkup 检查去空白和 UTF-8 BOM 后的前缀是否像 HTML、SVG、XML 或脚本标记。
-func looksLikeActiveMarkup(sample []byte) bool {
+// detectActiveMarkup 识别去空白和 UTF-8 BOM 后以 HTML、SVG、XML 或脚本标记开头的内容对应的活跃 MIME 类型。
+func detectActiveMarkup(sample []byte) string {
 	s := bytes.TrimPrefix(sample, []byte{0xEF, 0xBB, 0xBF})
 	s = bytes.TrimLeft(s, " \t\r\n")
 	lower := strings.ToLower(string(s[:min(len(s), 32)]))
-	for _, p := range []string{"<!doctype html", "<html", "<script", "<svg", "<?xml"} {
-		if strings.HasPrefix(lower, p) {
-			return true
-		}
+	switch {
+	case strings.HasPrefix(lower, "<svg"):
+		return "image/svg+xml"
+	case strings.HasPrefix(lower, "<?xml"):
+		return "text/xml"
+	case strings.HasPrefix(lower, "<!doctype html"), strings.HasPrefix(lower, "<html"), strings.HasPrefix(lower, "<script"):
+		return "text/html"
+	default:
+		return ""
 	}
-	return false
 }
 
-// declaredCompatible 报告客户端上传时声明的 MIME 类型 declared 是否与探测到的真实类型 actual 兼容：
-// 相同、浏览器未识别出的兜底类型（空或 application/octet-stream），或常见的浏览器别名返回 true；
-// 冲突的具体类型（例如把 PNG 声明为 image/jpeg 或 text/html）返回 false。
-func declaredCompatible(declared, actual string) bool {
-	if declared == "" || declared == "application/octet-stream" || declared == actual {
+// isMP4Brand 报告 ISO BMFF 的 4 字节 brand 标识是否属于 MP4 及其常见音视频变体（含 HEVC/AV1/CMAF/3GP）。
+func isMP4Brand(brand string) bool {
+	switch brand {
+	case "M4V ", "mp4 ", "mp41", "mp42", "mp71", "avc1", "hvc1", "hev1", "av01", "dash", "cmfc", "MSNV", "f4v ", "mmp4", "XAVC":
 		return true
 	}
-	switch actual {
-	case "image/jpeg":
-		return declared == "image/jpg"
-	case "text/csv":
-		return declared == "text/plain" || declared == "application/vnd.ms-excel"
-	case "text/markdown":
-		return declared == "text/plain"
-	case "application/json":
-		return declared == "text/plain"
-	case "audio/wav":
-		return declared == "audio/wave" || declared == "audio/x-wav" || declared == "audio/vnd.wave"
-	case "audio/mpeg":
-		return declared == "audio/mp3" || declared == "audio/x-mp3"
-	case "audio/mp4":
-		return declared == "audio/x-m4a" || declared == "audio/m4a"
-	case "audio/ogg":
-		return declared == "application/ogg" || declared == "audio/opus"
-	case "audio/aac":
-		return declared == "audio/x-aac"
-	case "audio/flac":
-		return declared == "audio/x-flac"
-	case "audio/amr":
-		return declared == "audio/amr-wb" || declared == "audio/x-amr"
-	case "audio/webm":
-		return declared == "video/webm"
-	}
-	return false
+	return strings.HasPrefix(brand, "iso") || strings.HasPrefix(brand, "3gp") || strings.HasPrefix(brand, "3g2")
 }
 
 // readImageDimensions 读取图片文件的像素宽高：支持 PNG、JPEG、GIF（标准库）以及 WebP（VP8/VP8L/VP8X）。
