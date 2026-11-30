@@ -22,7 +22,7 @@ func TestWrite(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, f := range []string{".gitignore", ".gitattributes", "AGENTS.md", "README.md", "go.mod", "package.json", "config/app.yaml", "config/prod.yaml.example", "cmd/todo/main.go", "internal/todo/todo.go",
+	for _, f := range []string{".gitignore", ".gitattributes", "AGENTS.md", "README.md", "go.mod", "package.json", "config/app.yaml", "cmd/todo/main.go", "internal/todo/todo.go",
 		"packages/client/package.json", "apps/web/package.json", "apps/web/vite.config.ts", "apps/web/tsconfig.json",
 		"apps/apps.go", "apps/web/public/favicon.svg", "apps/web/src/start.ts", "apps/web/src/server.ts", "apps/web/src/client.tsx", "apps/web/src/observe.ts", "apps/web/src/router.tsx", "apps/web/src/theme.ts",
 		"apps/web/src/api.ts", "apps/web/src/routes/__root.tsx", "apps/web/src/routes/index.tsx"} {
@@ -44,10 +44,8 @@ func TestWrite(t *testing.T) {
 		"apps/web/src/client.tsx":        `openobserveRum.init`,
 		"apps/web/src/observe.ts":        `export function enableObserve`,
 		"./apps/web/package.json":        `"@openobserve/browser-rum"`,
-		"config/app.yaml":                "telemetry:\n  service: todo\n  endpoint: \"\"",
-		"./config/app.yaml":              "#   stream-name: todo",
-		"config/prod.yaml.example":       "# endpoint: https://o2.example.com/api/default",
-		"./config/prod.yaml.example":     "#   stream-name: todo",
+		"config/app.yaml":                "addr: \":8080\"",
+		"./config/app.yaml":              "public_url: ${APP_URL:-http://localhost:8080}",
 		"apps/web/src/routes/index.tsx":  `from "@todo/client/api"`, // 示例页面覆盖前端模板的首页
 		"apps/web/src/api.ts":            `createClient({ baseURL: "/api", fetch: apiFetch })`,
 		"internal/todo/todo.go":          `errorx.Define(errorx.NotFound, "todo.not_found", "待办事项不存在")`,
@@ -62,8 +60,8 @@ func TestWrite(t *testing.T) {
 			t.Errorf("%s missing %q:\n%s", f, want, b)
 		}
 	}
-	// 默认单语言项目不生成 locales 目录和 src/i18n.ts。
-	for _, absent := range []string{"locales", "apps/web/src/i18n.ts"} {
+	// 默认单语言项目不生成 locales 目录、src/i18n.ts，也不生成冗余的 config/prod.yaml.example。
+	for _, absent := range []string{"locales", "apps/web/src/i18n.ts", "config/prod.yaml.example"} {
 		if _, err := os.Stat(filepath.Join(dir, absent)); err == nil {
 			t.Errorf("single-language project should not create %s", absent)
 		}
@@ -623,16 +621,16 @@ func TestWriteDeploy(t *testing.T) {
 		}
 	}
 	targetCfg := read(dir, "deploy/targets/partner-acme/config.yaml")
-	if !strings.Contains(targetCfg, "service: acme-router") {
-		t.Errorf("config.yaml missing instance service:\n%s", targetCfg)
+	if !strings.Contains(targetCfg, "#     stream-name: acme-router") || strings.Contains(targetCfg, "service: acme-router") {
+		t.Errorf("config.yaml should leave telemetry.service empty and keep stream-name comment:\n%s", targetCfg)
 	}
 	exampleTarget := read(dir, "deploy/example/target.yaml")
 	if !strings.Contains(exampleTarget, "roles:") || !strings.Contains(exampleTarget, "instance:") {
 		t.Errorf("example target.yaml:\n%s", exampleTarget)
 	}
 	exampleCfg := read(dir, "deploy/example/config.yaml")
-	if !strings.Contains(exampleCfg, "#   stream-name: omirouter") {
-		t.Errorf("example config.yaml missing stream-name:\n%s", exampleCfg)
+	if !strings.Contains(exampleCfg, "#     stream-name: omirouter") || strings.Contains(exampleCfg, "service: omirouter") {
+		t.Errorf("example config.yaml should leave telemetry.service empty and keep stream-name comment:\n%s", exampleCfg)
 	}
 	if gi := read(dir, ".gitignore"); !strings.Contains(gi, "deploy/targets/") {
 		t.Errorf(".gitignore missing deploy/targets/:\n%s", gi)

@@ -37,10 +37,10 @@ type Config struct {
 	AppVersion AppVersionConfig `yaml:"app_version"` // 各平台 App 的最低版本，安装 AppVersion 中间件后生效。
 }
 
-// DefaultConfig 返回默认 HTTP 配置。
+// DefaultConfig 返回面向生产环境（同机反向代理）的默认 HTTP 配置。
 func DefaultConfig() Config {
 	return Config{
-		Addr:              ":8080",
+		Addr:              "127.0.0.1:8080",
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       30 * time.Second,
 		WriteTimeout:      30 * time.Second,
@@ -215,9 +215,12 @@ type ClientIPConfig struct {
 	TrustedProxies []netip.Prefix `yaml:"trusted_proxies"` // 可信反向代理网段；为空时不信任任何代理。每一项必须是网络地址，即主机位全为零，例如 10.0.0.0/8；单个地址写作 10.0.0.5/32。
 }
 
-// DefaultClientIPConfig 返回不信任任何代理的配置。
+// DefaultClientIPConfig 返回默认可信代理配置：信任本机回环反向代理（127.0.0.1/32、::1/128）。
 func DefaultClientIPConfig() ClientIPConfig {
-	return ClientIPConfig{TrustedProxies: []netip.Prefix{}}
+	return ClientIPConfig{TrustedProxies: []netip.Prefix{
+		netip.MustParsePrefix("127.0.0.1/32"),
+		netip.MustParsePrefix("::1/128"),
+	}}
 }
 
 // SetDefaults 实现 config.Defaulter。

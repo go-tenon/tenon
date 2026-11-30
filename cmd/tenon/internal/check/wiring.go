@@ -42,6 +42,7 @@ type maxBodySite struct {
 //   - 在 database.RunInTx 事务回调中用 tx 重新构造 store（apitoken/authz/feature/settings），丢弃缓存和凭据复查选项；
 //   - 手写 "search.sync." 或 "search.reindex." 队列主题字符串（应当调用 Index.SyncTopic() / Index.ReindexTopic()）；
 //   - 构造临时 pglimit.New(...).Cleanup / pglock.New(...).Cleanup（应当直接传入包级 Cleanup(db)）；
+//   - 在 Config.SetDefaults 中把 PublicURL 默认为 localhost / 127.0.0.1，导致生产漏填时绕过校验；
 //   - 操作设置超过 1 MiB 的 MaxBodyBytes 但项目未配置 httpx.BodyLimitFor 或自定义 httpx.BodyLimit；
 //   - 开启 SSR 的前端未在 src/start.ts 中安装 @go-tenon/start 的 requestMiddleware。
 func CheckWiring(root string, cfg *project.Config, exempt []string) ([]Finding, error) {
@@ -101,6 +102,10 @@ func scanGoWiring(p, rel string) ([]Finding, []maxBodySite, bool, error) {
 
 	ast.Inspect(f, func(n ast.Node) bool {
 		switch node := n.(type) {
+		case *ast.FuncDecl:
+			if node.Recv != nil && node.Name.Name == "SetDefaults" && node.Body != nil {
+				out = append(out, scanSetDefaultsBody(fset, rel, node.Body, ignored)...)
+			}
 		case *ast.CallExpr:
 			line := fset.Position(node.Pos()).Line
 			if isPkgCall(node, "httpx", "BodyLimitFor") || isPkgCall(node, "httpx", "BodyLimit") {
@@ -170,6 +175,49 @@ func scanGoWiring(p, rel string) ([]Finding, []maxBodySite, bool, error) {
 		return true
 	})
 	return out, bigBodies, hasBodyLimitOverride, nil
+}
+
+// scanSetDefaultsBody 检查 SetDefaults 中是否将 PublicURL 默认设为本机开发地址。
+func scanSetDefaultsBody(fset *token.FileSet, rel string, body *ast.BlockStmt, ignored map[int]bool) []Finding {
+	var out []Finding
+	ast.Inspect(body, func(n ast.Node) bool {
+		assign, ok := n.(*ast.AssignStmt)
+		if !ok {
+			return true
+		}
+		line := fset.Position(assign.Pos()).Line
+		if ignored[line] {
+			return true
+		}
+		for i, lhs := range assign.Lhs {
+			if i >= len(assign.Rhs) {
+				continue
+			}
+			sel, ok := lhs.(*ast.SelectorExpr)
+			if !ok || sel.Sel.Name != "PublicURL" {
+				continue
+			}
+			lit, ok := assign.Rhs[i].(*ast.BasicLit)
+			if !ok || lit.Kind != token.STRING {
+				continue
+			}
+			val, err := strconv.Unquote(lit.Value)
+			if err != nil {
+				continue
+			}
+			lower := strings.ToLower(val)
+			if strings.Contains(lower, "://localhost") || strings.Contains(lower, "://127.0.0.1") || strings.Contains(lower, "://[::1]") {
+				out = append(out, Finding{
+					Check:   "wiring",
+					File:    rel,
+					Line:    line,
+					Message: fmt.Sprintf("SetDefaults sets PublicURL to local address %q; keep PublicURL empty in code defaults so production Validate catches missing public_url, and set it in config/app.yaml for development", val),
+				})
+			}
+		}
+		return true
+	})
+	return out
 }
 
 // scanRunInTxBody 检查 database.RunInTx 回调内部是否用事务参数重新构造了带 WithDB 的框架存储。

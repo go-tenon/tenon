@@ -14,8 +14,17 @@ import (
 
 func TestDefaultConfigIsValid(t *testing.T) {
 	t.Parallel()
-	if err := httpx.DefaultConfig().Validate(); err != nil {
+	def := httpx.DefaultConfig()
+	if err := def.Validate(); err != nil {
 		t.Fatal(err)
+	}
+	if def.Addr != "127.0.0.1:8080" {
+		t.Fatalf("default addr = %q, want 127.0.0.1:8080", def.Addr)
+	}
+	if len(def.ClientIP.TrustedProxies) != 2 ||
+		def.ClientIP.TrustedProxies[0] != netip.MustParsePrefix("127.0.0.1/32") ||
+		def.ClientIP.TrustedProxies[1] != netip.MustParsePrefix("::1/128") {
+		t.Fatalf("default trusted_proxies = %v, want [127.0.0.1/32 ::1/128]", def.ClientIP.TrustedProxies)
 	}
 	for _, mutate := range []func(*httpx.Config){
 		func(c *httpx.Config) { c.Addr = "" },

@@ -19,7 +19,7 @@ import (
 func TestClientIPContextAndProxy(t *testing.T) {
 	t.Parallel()
 
-	// 无可信代理时同样写入直连客户端 IP 与 User-Agent 到 context
+	// 默认配置信任同机回环反向代理（127.0.0.1 / ::1），但不信任公网直连伪造的 XFF。
 	var gotDirect string
 	var gotClient identity.Client
 	hDirect := httpx.ClientIP(httpx.DefaultClientIPConfig())(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
@@ -33,6 +33,13 @@ func TestClientIPContextAndProxy(t *testing.T) {
 	hDirect.ServeHTTP(httptest.NewRecorder(), req)
 	if gotDirect != "198.51.100.7" || gotClient != (identity.Client{IP: "198.51.100.7", UserAgent: "TenonBrowser/1.0"}) {
 		t.Fatalf("gotDirect = %q, gotClient = %+v", gotDirect, gotClient)
+	}
+	reqLoopback := httptest.NewRequest(http.MethodGet, "/", nil)
+	reqLoopback.RemoteAddr = "127.0.0.1:4321"
+	reqLoopback.Header.Set("X-Forwarded-For", "203.0.113.42")
+	hDirect.ServeHTTP(httptest.NewRecorder(), reqLoopback)
+	if gotDirect != "203.0.113.42" {
+		t.Fatalf("loopback proxy gotDirect = %q, want 203.0.113.42", gotDirect)
 	}
 
 	// 有可信代理时先解析 XFF 再写入 context
