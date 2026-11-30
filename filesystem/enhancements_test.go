@@ -153,4 +153,24 @@ func TestConfigMediaOrigins(t *testing.T) {
 	if o := awsS3.MediaOrigin(); o != "https://my-bucket.s3.eu-west-1.amazonaws.com" {
 		t.Fatalf("AWS MediaOrigin=%q", o)
 	}
+	if o := awsS3.UploadOrigin(); o != "https://my-bucket.s3.eu-west-1.amazonaws.com" {
+		t.Fatalf("AWS UploadOrigin=%q", o)
+	}
+	awsPathStyle := filesystem.S3Config{Bucket: "my-bucket", Region: "ap-southeast-1", PathStyle: true}
+	if o := awsPathStyle.UploadOrigin(); o != "https://s3.ap-southeast-1.amazonaws.com" {
+		t.Fatalf("AWS PathStyle UploadOrigin=%q", o)
+	}
+	r2Virtual := filesystem.S3Config{Bucket: "media", Endpoint: "https://acct.r2.cloudflarestorage.com", PublicURL: "https://cdn.example.com"}
+	if o := r2Virtual.UploadOrigin(); o != "https://media.acct.r2.cloudflarestorage.com" {
+		t.Fatalf("R2 virtual UploadOrigin=%q", o)
+	}
+	minioPath := filesystem.S3Config{Bucket: "media", Endpoint: "https://minio.local:9000", PathStyle: true}
+	if o := minioPath.UploadOrigin(); o != "https://minio.local:9000" {
+		t.Fatalf("MinIO path-style UploadOrigin=%q", o)
+	}
+	gotUpload := cfg.UploadOrigins()
+	wantUpload := []string{"https://pub.s3.ap-southeast-1.amazonaws.com", "https://priv.minio.local:9000"}
+	if !slices.Equal(gotUpload, wantUpload) {
+		t.Fatalf("UploadOrigins=%v, want %v", gotUpload, wantUpload)
+	}
 }

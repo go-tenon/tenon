@@ -141,11 +141,27 @@ func isBlockedActiveUpload(filename, declaredMIME string, sniffBuf []byte) bool 
 	}
 }
 
+// openHead 打开对象前 maxBytes 字节的流：支持 RangeOpener 的磁盘只拉取所需前缀，避免读取大文件整包。
+func (s *Service) openHead(ctx context.Context, r File, maxBytes int64) (io.ReadCloser, error) {
+	if r.Size == 0 {
+		return io.NopCloser(bytes.NewReader(nil)), nil
+	}
+	d := s.disk(r)
+	if ro, ok := d.(RangeOpener); ok && maxBytes > 0 {
+		length := maxBytes
+		if r.Size > 0 && r.Size < length {
+			length = r.Size
+		}
+		return ro.OpenRange(ctx, r.Key, 0, length)
+	}
+	return d.Open(ctx, r.Key)
+}
+
 // detectContentType 从已上传的对象内容识别真实 MIME 类型：在 http.DetectContentType 之外，
 // 进一步识别主流音视频容器（MP4/QuickTime/WebM/Ogg/WAV/MP3/AAC/FLAC）、OOXML（docx/xlsx/pptx）、
 // OLE2（doc/xls/ppt）以及安全的纯文本格式（txt/log/csv/md/json）。
 func (s *Service) detectContentType(ctx context.Context, r File) (string, error) {
-	body, err := s.disk(r).Open(ctx, r.Key)
+	body, err := s.openHead(ctx, r, sniffBytes)
 	if err != nil {
 		return "", errors.Wrap(err, "filesystem: open")
 	}
@@ -426,12 +442,12 @@ func declaredCompatible(declared, actual string) bool {
 // readImageDimensions 读取图片文件的像素宽高：支持 PNG、JPEG、GIF（标准库）以及 WebP（VP8/VP8L/VP8X）。
 // 无法解码或格式不支持时返回 ok=false 且 err=nil。
 func (s *Service) readImageDimensions(ctx context.Context, r File, contentType string) (w, h int, ok bool, err error) {
-	body, err := s.disk(r).Open(ctx, r.Key)
-	if err != nil {
-		return 0, 0, false, errors.Wrap(err, "filesystem: open")
-	}
-	defer func() { _ = body.Close() }()
 	if contentType == "image/webp" {
+		body, err := s.openHead(ctx, r, 64)
+		if err != nil {
+			return 0, 0, false, errors.Wrap(err, "filesystem: open")
+		}
+		defer func() { _ = body.Close() }()
 		head := make([]byte, 64)
 		n, rerr := io.ReadFull(body, head)
 		if rerr != nil && !errors.Is(rerr, io.ErrUnexpectedEOF) && !errors.Is(rerr, io.EOF) {
@@ -440,6 +456,11 @@ func (s *Service) readImageDimensions(ctx context.Context, r File, contentType s
 		w, h, ok = parseWebPDimensions(head[:n])
 		return w, h, ok, nil
 	}
+	body, err := s.disk(r).Open(ctx, r.Key)
+	if err != nil {
+		return 0, 0, false, errors.Wrap(err, "filesystem: open")
+	}
+	defer func() { _ = body.Close() }()
 	cfg, _, err := image.DecodeConfig(body)
 	if err != nil {
 		return 0, 0, false, nil

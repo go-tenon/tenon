@@ -66,6 +66,11 @@ type ResponseSignGetter interface {
 	SignGetWith(ctx context.Context, key string, ttl time.Duration, opts SignedGetOptions) (SignedRequest, error)
 }
 
+// RangeOpener 是支持按字节区间读取对象的磁盘（如 S3）额外提供的能力，供内容嗅探与图片头解析按需拉取前缀。
+type RangeOpener interface {
+	OpenRange(ctx context.Context, key string, offset, length int64) (io.ReadCloser, error)
+}
+
 // DirectUploader 是支持客户端直传的磁盘（如 S3）额外提供的能力。
 // 签名绑定内容长度；AbortMultipart 幂等，AbortAllMultipart 中止某个对象键上的所有分片会话。
 type DirectUploader interface {
